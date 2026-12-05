@@ -150,9 +150,14 @@ Not benchmarked:
 | Gemma 4 26B-A4B, thinking off | 9/9 | 19/53 | 2.5 | 38 |
 | Qwen4-35B-A3B, thinking off | 8/9 | 11/53 | 1.2 | 87 |
 | Qwen4-35B-A3B, reasoning low | 9/9 | stopped | | 317 |
+| Flint 1.1 Q3, reasoning unbounded | 3/3 | stopped | | 341 |
 
 Qwen4 with reasoning at `low` fails the time gate: on a 15-file branch diff
 it took 317 s. With thinking off it is within budget, but fit places part of
 its experts in host RAM, and it takes three to four times as long as Gemma 4
 on the same needle diffs. Gemma 4 leads it on recall in every defect class
 (security: 4 of 16 against 1 of 16) at under half the time.
+
+Flint 1.1 always reasons; its template has no switch or effort level. Left
+unbounded it filled the 8192-token cap on most chunks and took 341 s on an
+8-file diff, so it is re-screened with a 1024-token reasoning budget.
