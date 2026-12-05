@@ -1,0 +1,78 @@
+# Integrating zat-localreview with zat.env
+
+This repo never edits zat.env or `~/.config/claude-reviewers/.env`. This
+guide lists what to change there, by hand or in a zat.env session.
+
+## 1. Point the local provider at this repo
+
+In `~/.config/claude-reviewers/.env` (owned by `zat.env-install.sh`):
+
+```bash
+# --- Local ---
+LOCAL_REVIEW_SCRIPT=${HOME}/src/zat-localreview/review.py
+LOCAL_REVIEW_VENV=${HOME}/src/zat-localreview/.venv
+LOCAL_MODEL=MODEL_NAME_FROM_README
+```
+
+`review-external.sh` sources this file under `set -a`, so the optional
+`ZLR_*` settings below can go in the same file and reach `review.py`:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `ZLR_PROFILE` | `review.py` `DEFAULT_PROFILE` | model profile from `zlr/profiles.py` |
+| `ZLR_MODE` | profile's first mode | reasoning mode (`off`, `low`, ...) |
+| `ZLR_DEADLINE` | 270 | seconds before `review.py` returns partial findings |
+| `ZLR_SLEEP_IDLE` | 1800 | idle seconds before the server unloads the model |
+
+`LOCAL_REVIEW_VENV` must contain `bin/python3`; `./setup.sh` creates it.
+
+Verify outside `/codereview`:
+
+```bash
+git -C ~/src/zat.env diff HEAD~1 > /tmp/d.txt
+~/src/zat-localreview/.venv/bin/python3 ~/src/zat-localreview/review.py \
+  --system ~/src/zat-localreview/bench/system.txt --input /tmp/d.txt
+```
+
+Then `/codereview external HEAD~1..HEAD` in any repo runs it through the
+real path.
+
+## 2. Keep the deadline below the provider timeout
+
+`review-external.sh` kills a provider at `REVIEW_TIMEOUT` (300 s) and
+discards its stdout, so a killed review loses every finding. `review.py`
+returns what it has at `ZLR_DEADLINE` (270 s) instead. If `REVIEW_TIMEOUT`
+changes, set `ZLR_DEADLINE` to at least 20 s less.
+
+## 3. Recommended zat.env changes (for a zat.env session)
+
+1. **Install template.** `zat.env-install.sh` writes a commented `Local
+   (qwen)` block pointing at `~/src/qwen-2.5-localreview` and
+   `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ`. Point it at this repo and the
+   chosen model.
+2. **Provider name.** `call_local` tags findings `(qwen)`, prints status as
+   `[qwen]`, and defaults `LOCAL_MODEL` to Qwen2.5-Coder. The reviewer is no
+   longer necessarily a Qwen model. Suggest `(local)` and `[local]`.
+   `review.py` already prefixes its status lines `[local]`; until the rename,
+   `call_local` also prints its own `[qwen] <LOCAL_MODEL> -- local inference`
+   line, because it looks for `[qwen]` in the script's stderr.
+3. **Secret-skip rule.** `/codereview` Step 5.5 skips every external reviewer
+   when the diff contains a secret, because the cloud providers would receive
+   it. The local reviewer sends nothing off the machine, so it could still
+   run. That needs a way to run `review-external.sh` with only the local
+   provider (an option or an environment variable), and a matching change to
+   the Step 5.5 wording. Whether the secret also reaches local logs:
+   `llama-server` here logs to `$XDG_RUNTIME_DIR/zat-localreview/server.log`
+   (tmpfs, mode 0700 directory) and does not log prompt text at the default
+   verbosity.
+
+## 4. Operating notes
+
+- One `llama-server` per user, on a Unix socket in
+  `$XDG_RUNTIME_DIR/zat-localreview/`. The first review after boot or after an
+  idle unload pays the model load (see README for the measured time); later
+  reviews reuse the loaded model.
+- `./gpu-release` stops the server and frees the card.
+- The GPU is assumed to be dedicated to this reviewer. Another CUDA process
+  holding VRAM can make the model load with layers on the CPU, which is slower
+  and may miss the deadline.
