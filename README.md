@@ -159,6 +159,7 @@ bug.
 | Qwen4-35B-A3B, thinking off | 4/53 | 11/53 | 10.2 | 3.8 / 20 | 1.2 | 87 |
 | Qwen3.8-27B, thinking off, 4 slots | 11/53 | 21/53 | 18.4 | 9.2 / 38 | 3.3 | 370 |
 | Qwen3-Coder-30B-A3B | 1/53 | 36/53 | 37.5 | 51.2 / 320 | 14.1 | 169 |
+| Gemma 4 26B-A4B, thinking off, diff lines numbered | pending | 31/53 | 17.8 | 7.6 / 27 | 2.8 | 44 |
 | Qwen4-35B-A3B, reasoning low | stopped | | | | | 317 |
 | Flint 1.1 Q3, reasoning unbounded | stopped | | | | | 341 |
 
@@ -168,6 +169,15 @@ concerns ("missing error handling for `codereview-marker hash`") or wrong
 ones (`==` instead of `[[ ]]`) near the bug without naming the mechanism.
 Gemma 4 and Qwen3.8-27B are close (10 and 11 of 53 from one run each) and
 find different defects: of the 16 either one caught, they share 5.
+
+**Numbering the diff lines fixes Gemma 4's citations.** With each diff line
+prefixed by its new-file line number (`zlr/annotate.py`), Gemma 4 put all 9
+needle findings on the exact line (0 of 9 without), and its near hits on
+real defects rose from 19 to 31 against an unchanged random baseline of
+about 18, with the same number of findings on the defect files (127 against
+126). Its findings were aimed at the right code all along; the line numbers
+it counted from the hunk headers were what drifted. A finding at the right
+line is one Step 6 can verify where it points.
 
 **Precision on defect-free code.** Blind judges labeled every actionable
 finding the two leaders raised on the 18 clean commits and the 2 real branch
