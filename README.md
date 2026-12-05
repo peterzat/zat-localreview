@@ -149,6 +149,7 @@ Not benchmarked:
 |---|---:|---:|---:|---:|
 | Gemma 4 26B-A4B, thinking off | 9/9 | 19/53 | 2.5 | 38 |
 | Qwen4-35B-A3B, thinking off | 8/9 | 11/53 | 1.2 | 87 |
+| Qwen3.8-27B, thinking off, 4 slots | 9/9 | 21/53 | 3.3 | 370 |
 | Qwen4-35B-A3B, reasoning low | 9/9 | stopped | | 317 |
 | Flint 1.1 Q3, reasoning unbounded | 3/3 | stopped | | 341 |
 
@@ -161,3 +162,11 @@ on the same needle diffs. Gemma 4 leads it on recall in every defect class
 Flint 1.1 always reasons; its template has no switch or effort level. Left
 unbounded it filled the 8192-token cap on most chunks and took 341 s on an
 8-file diff, so it is re-screened with a 1024-token reasoning budget.
+
+Qwen3.8-27B finds the most so far (security: 7 of 16; correctness: 9 of 17;
+every needle on the exact line) but fails the time gate at 4 slots: commits
+touching 29 and 32 files took 311 s and 370 s. As a dense 27B it decodes at
+about 10 tokens/s per slot, and with thinking off it reasons out loud in its
+answer, so some chunks run to the 1536-token cap. It is re-screened at 8
+slots, where one decode step serves twice the streams for nearly the same
+weight reads, with a q8 KV cache to keep 16K tokens per slot.
