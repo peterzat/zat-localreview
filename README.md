@@ -159,7 +159,7 @@ bug.
 | Qwen4-35B-A3B, thinking off | 4/53 | 11/53 | 10.2 | 3.8 / 20 | 1.2 | 87 |
 | Qwen3.8-27B, thinking off, 4 slots | 11/53 | 21/53 | 18.4 | 9.2 / 38 | 3.3 | 370 |
 | Qwen3-Coder-30B-A3B | 1/53 | 36/53 | 37.5 | 51.2 / 320 | 14.1 | 169 |
-| Gemma 4 26B-A4B, thinking off, diff lines numbered | pending | 31/53 | 17.8 | 7.6 / 27 | 2.8 | 44 |
+| Gemma 4 26B-A4B, thinking off, diff lines numbered | pending | 31/53 | 17.8 | 7.6 / 29 | 2.8 | 44 |
 | Qwen4-35B-A3B, reasoning low | stopped | | | | | 317 |
 | Flint 1.1 Q3, reasoning unbounded | stopped | | | | | 341 |
 
