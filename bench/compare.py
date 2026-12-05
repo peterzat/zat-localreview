@@ -30,7 +30,8 @@ def row_for(res):
     rows = res["rows"]
     suites = {r["suite"] for r in rows}
     reps = len({r["rep"] for r in rows}) or 1
-    out = {"label": res["label"], "vram": res.get("vram_mib"), "load": res.get("load_s")}
+    label = res["label"] + (f" (partial, {len(rows)} rows)" if res.get("partial") else "")
+    out = {"label": label, "vram": res.get("vram_mib"), "load": res.get("load_s")}
     for s in ("needle", "defects", "fixtures"):
         if s in suites:
             total = sum(r["m"].get("defects", 0) for r in rows if r["suite"] == s and r["rep"] == 0)

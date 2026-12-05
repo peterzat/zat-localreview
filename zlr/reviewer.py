@@ -67,6 +67,9 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
                 for fut in pending:
                     fut.cancel()
                 break
+    except BaseException:  # an interrupt must not wait out in-flight requests
+        complete = False
+        raise
     finally:
         # Do not wait for abandoned in-flight requests; the server finishes
         # them on its own and the socket closes when they return.

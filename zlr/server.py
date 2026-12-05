@@ -46,6 +46,9 @@ def build_argv(profile, sock, binary=None, sleep_idle=None, log_file=None):
             "-c", str(profile["ctx"]),
             "-np", str(profile["slots"]), "--kv-unified",
             "-fa", "on", "--jinja", "--no-webui",
+            # The card is headless and dedicated: keep 512 MiB free instead of
+            # fit's default 1 GiB, which pushed MoE experts to host RAM.
+            "--fit-target", "512",
             "--alias", profile["name"]]
     if profile.get("draft"):
         # Explicit type: the auto-detected path aborts on the Gemma 4 MTP

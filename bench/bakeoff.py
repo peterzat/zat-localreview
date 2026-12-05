@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -264,36 +265,42 @@ def run(args):
         print(f"[{label}] loaded in {load_s:.1f}s, VRAM {vram} MiB, "
               f"{len(cases)} cases x {args.repeat}", flush=True)
         rows = []
-        for rep in range(args.repeat):
-            for c in cases:
-                r = reviewer.review(str(sock), prof, SYSTEM, c["input"],
-                                    request_timeout=1800, cache_prompt=False)
-                m = score_case(c, r["findings"])
-                tim = [ch["timings"] for ch in r["chunks"] if ch["timings"]]
-                gen = sum(ch["completion_tokens"] or 0 for ch in r["chunks"])
-                dn = sum(t.get("draft_n", 0) for t in tim)
-                da = sum(t.get("draft_n_accepted", 0) for t in tim)
-                row = {"suite": c["suite"], "name": c["name"], "rep": rep,
-                       "wall": round(r["wall"], 2), "chunks": len(r["chunks"]),
-                       "prompt_tokens": sum(ch["prompt_tokens"] or 0 for ch in r["chunks"]),
-                       "gen_tokens": gen,
-                       "reasoning_chars": sum(ch["reasoning_chars"] or 0 for ch in r["chunks"]),
-                       "length_capped": sum(ch["finish"] == "length" for ch in r["chunks"]),
-                       "decode_tps": round(sum(t.get("predicted_per_second", 0) for t in tim) / len(tim), 1) if tim else None,
-                       "draft_accept": round(da / dn, 2) if dn else None,
-                       "truth_n": len(c["truth"] or []),
-                       "m": m,
-                       "findings": [findings.format_finding(f) for f in r["findings"]],
-                       "notes": r["notes"],
-                       "raw": [ch["content"] for ch in r["chunks"]]}
-                rows.append(row)
-                tag = ""
-                if c["truth"]:
-                    tag = f"found {m['found']}/{m['defects']} (near {m['near']}, file {m['file']})"
-                print(f"  r{rep} {c['suite']:8} {c['name']:28} {row['wall']:6.1f}s "
-                      f"ch={row['chunks']:2} gen={gen:5} act={m['actionable']:2} {tag}"
-                      + (f" CAP={row['length_capped']}" if row["length_capped"] else ""),
-                      flush=True)
+        partial = False
+        try:
+            for rep in range(args.repeat):
+                for c in cases:
+                    r = reviewer.review(str(sock), prof, SYSTEM, c["input"],
+                                        request_timeout=1800, cache_prompt=False)
+                    m = score_case(c, r["findings"])
+                    tim = [ch["timings"] for ch in r["chunks"] if ch["timings"]]
+                    gen = sum(ch["completion_tokens"] or 0 for ch in r["chunks"])
+                    dn = sum(t.get("draft_n", 0) for t in tim)
+                    da = sum(t.get("draft_n_accepted", 0) for t in tim)
+                    row = {"suite": c["suite"], "name": c["name"], "rep": rep,
+                           "wall": round(r["wall"], 2), "chunks": len(r["chunks"]),
+                           "prompt_tokens": sum(ch["prompt_tokens"] or 0 for ch in r["chunks"]),
+                           "gen_tokens": gen,
+                           "reasoning_chars": sum(ch["reasoning_chars"] or 0 for ch in r["chunks"]),
+                           "length_capped": sum(ch["finish"] == "length" for ch in r["chunks"]),
+                           "decode_tps": round(sum(t.get("predicted_per_second", 0) for t in tim) / len(tim), 1) if tim else None,
+                           "draft_accept": round(da / dn, 2) if dn else None,
+                           "truth_n": len(c["truth"] or []),
+                           "m": m,
+                           "findings": [findings.format_finding(f) for f in r["findings"]],
+                           "notes": r["notes"],
+                           "raw": [ch["content"] for ch in r["chunks"]]}
+                    rows.append(row)
+                    tag = ""
+                    if c["truth"]:
+                        tag = f"found {m['found']}/{m['defects']} (near {m['near']}, file {m['file']})"
+                    print(f"  r{rep} {c['suite']:8} {c['name']:28} {row['wall']:6.1f}s "
+                          f"ch={row['chunks']:2} gen={gen:5} act={m['actionable']:2} {tag}"
+                          + (f" CAP={row['length_capped']}" if row["length_capped"] else ""),
+                          flush=True)
+        except KeyboardInterrupt:
+            partial = True
+            print(f"[{label}] interrupted after {len(rows)} cases; saving partial results",
+                  flush=True)
     finally:
         server.stop(proc)
         if sock.exists():
@@ -310,7 +317,7 @@ def run(args):
               "template_caps": {k: v for k, v in (props or {}).items()
                                 if k in ("chat_template_caps", "model_alias", "n_ctx")},
               "server_log": log_lines,
-              "summary": summary, "rows": rows,
+              "summary": summary, "rows": rows, "partial": partial,
               "date": time.strftime("%Y-%m-%d %H:%M")}
     out = RESULTS / f"{label}.json"
     out.write_text(json.dumps(result, indent=1))
@@ -319,6 +326,9 @@ def run(args):
 
 
 def main():
+    # The screening queue's `timeout` sends SIGTERM; treat it like ^C so the
+    # cases already run are saved.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--profile", required=True, choices=sorted(profiles.PROFILES))
