@@ -169,6 +169,23 @@ ones (`==` instead of `[[ ]]`) near the bug without naming the mechanism.
 Gemma 4 and Qwen3.8-27B are close (10 and 11 of 53 from one run each) and
 find different defects: of the 16 either one caught, they share 5.
 
+**Precision on defect-free code.** Blind judges labeled every actionable
+finding the two leaders raised on the 18 clean commits and the 2 real branch
+diffs (`bench/judge.py`), reading the code at each commit:
+
+| Config | findings | defect | minor | invalid |
+|---|---:|---:|---:|---:|
+| Gemma 4 26B-A4B, thinking off | 54 | 0 | 13 | 41 |
+| Qwen3.8-27B, thinking off, 4 slots | 71 | 0 | 17 | 54 |
+
+Both are wrong about three times in four on code with no known defect; the
+rest are hardening or style points. The invalid findings repeat a few
+patterns: a guard on the same or the previous line overlooked, code
+reported missing from the diff when it is there, shell quoting or escaping
+misread, and findings that argue themselves out of their own claim yet are
+tagged WARN or BLOCK. This is the noise `/codereview` Step 6 has to triage;
+Gemma 4 sends less of it per review (54 against 71 findings).
+
 **Line-window recall measured volume, not detection.** Every config's near
 count matches its random baseline. Most defect commits are small, so a
 3-line margin covers much of a file's added lines, and any finding on the
