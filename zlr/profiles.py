@@ -34,6 +34,9 @@ MODES = {
     "think": {"chat_template_kwargs": {"enable_thinking": True},
               "reasoning_budget_tokens": 4096},
     "nothink": {"chat_template_kwargs": {"enable_thinking": False}},
+    # For models that always think (no effort levels, no switch): cap only.
+    "b1k": {"reasoning_budget_tokens": 1024},
+    "b2k": {"reasoning_budget_tokens": 2048},
     "default": {},
 }
 
@@ -97,19 +100,22 @@ PROFILES = {
         "sampling": QWEN_NOTHINK, "sampling_think": QWEN_THINK,
         "modes": ["off", "low", "high"],
     },
+    # Flint always thinks: its template takes no effort level and no switch.
+    # Unbounded ("default"), it ran into the cap on most chunks and took
+    # 340 s on an 8-file diff (December 5 screen), so the budget is the lever.
     "flint-1.1": {
         "model": ("unsloth/flint-v1.1-GGUF", "flint-v1.1-UD-Q3_K_XL.gguf"),
         "ctx": 65536, "slots": 4,
         "args": [],
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
-        "modes": ["default"],
+        "modes": ["b1k", "b2k", "default"],
     },
     "flint-1.1-q4": {
         "model": ("ggml-org/Flint-v1.1-GGUF", "Flint-v1.1-Q4_K_M.gguf"),
         "ctx": 65536, "slots": 4,
         "args": [],
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
-        "modes": ["default"],
+        "modes": ["b1k", "b2k", "default"],
     },
     "nemotron35-lightning": {
         "model": ("ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF",
