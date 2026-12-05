@@ -215,6 +215,10 @@ Qwen3.8-27B put every needle finding on the exact line, but it fails the
 time gate at 4 slots: commits
 touching 29 and 32 files took 311 s and 370 s. As a dense 27B it decodes at
 about 10 tokens/s per slot, and with thinking off it reasons out loud in its
-answer, so some chunks run to the 1536-token cap. It is re-screened at 8
-slots, where one decode step serves twice the streams for nearly the same
-weight reads, with a q8 KV cache to keep 16K tokens per slot.
+answer, so some chunks run to the 1536-token cap. At 8 slots (q8 KV cache,
+16K tokens per slot) it was slower, not faster: on the 28 cases both
+configs ran, 2088 s against 1806 s, and a 13-file diff took 272 s. Each
+slot fell to about 6 tokens/s for only a small gain in aggregate decode,
+and a review's wall time is set by its longest chunk, which got longer. On
+this card's bandwidth a dense 27B cannot review a 30-file change in 270 s,
+and production branch diffs are often larger than these single commits.
