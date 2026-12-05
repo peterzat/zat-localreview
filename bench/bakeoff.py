@@ -237,6 +237,8 @@ def run(args):
         prof["args"] = prof["args"] + args.extra.split()
     if args.no_draft:
         prof["draft"] = None
+    if args.annotate:
+        prof["annotate"] = True
     if args.request:
         prof["request"].update(json.loads(args.request))
     label = args.label or f"{args.profile}-{prof['mode']}"
@@ -310,7 +312,8 @@ def run(args):
     summary = summarize(rows)
     result = {"label": label, "profile": args.profile, "mode": prof["mode"],
               "server_argv": server.build_argv(prof, "SOCK")[1:],
-              "request": prof["request"], "load_s": round(load_s, 1),
+              "request": prof["request"], "annotate": bool(prof.get("annotate")),
+              "load_s": round(load_s, 1),
               "vram_mib": vram, "repeat": args.repeat,
               "llama_cpp": subprocess.run([str(server.server_bin()), "--version"],
                                           capture_output=True, text=True).stderr.strip().splitlines()[:1],
@@ -342,6 +345,8 @@ def main():
     ap.add_argument("--extra", help="extra llama-server flags, space-separated")
     ap.add_argument("--request", help="JSON merged into the request params")
     ap.add_argument("--no-draft", action="store_true")
+    ap.add_argument("--annotate", action="store_true",
+                    help="number diff lines with new-file line numbers (zlr/annotate.py)")
     run(ap.parse_args())
 
 

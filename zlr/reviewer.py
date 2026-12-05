@@ -7,7 +7,7 @@ is what ships.
 import time
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
-from . import chunking, client, findings
+from . import annotate, chunking, client, findings
 
 
 def chunk_budget(profile, system_tokens):
@@ -30,6 +30,8 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
     def count(text):
         return client.tokenize(sock, text)
 
+    if profile.get("annotate"):
+        user_input = annotate.annotate(user_input)
     system_tokens = count(system_prompt)
     budget = chunk_budget(profile, system_tokens)
     chunks, notes = chunking.build_chunks(user_input, count, budget)
