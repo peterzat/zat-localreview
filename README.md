@@ -145,14 +145,30 @@ Not benchmarked:
 
 ### Interim results (one repetition each, December 5)
 
-| Config | needle | defects (near) | act/clean diff | max wall s |
-|---|---:|---:|---:|---:|
-| Qwen2.5-Coder-14B (the August incumbent) | 9/9 | 0/53 | 0.0 | 46 |
-| Gemma 4 26B-A4B, thinking off | 9/9 | 19/53 | 2.5 | 38 |
-| Qwen4-35B-A3B, thinking off | 8/9 | 11/53 | 1.2 | 87 |
-| Qwen3.8-27B, thinking off, 4 slots | 9/9 | 21/53 | 3.3 | 370 |
-| Qwen4-35B-A3B, reasoning low | 9/9 | stopped | | 317 |
-| Flint 1.1 Q3, reasoning unbounded | 3/3 | stopped | | 341 |
+"near" counts a defect when an actionable finding on its file lands within 3
+lines of it; "at random" is what the same number of findings would score
+placed on the file's added lines at random (`bench/breakdown.py --chance`).
+Judged recall, the ranking metric since protocol amendment 1, is pending.
+
+| Config | needle | near | at random | findings per commit (mean / max) | act/clean diff | max wall s |
+|---|---:|---:|---:|---:|---:|---:|
+| Qwen2.5-Coder-14B (the August incumbent) | 9/9 | 0/53 | 0.4 | 0.1 / 4 | 0.0 | 46 |
+| Gemma 4 26B-A4B, thinking off | 9/9 | 19/53 | 18.0 | 7.0 / 26 | 2.5 | 38 |
+| Qwen4-35B-A3B, thinking off | 8/9 | 11/53 | 10.2 | 3.8 / 20 | 1.2 | 87 |
+| Qwen3.8-27B, thinking off, 4 slots | 9/9 | 21/53 | 18.4 | 9.2 / 38 | 3.3 | 370 |
+| Qwen3-Coder-30B-A3B | 9/9 | 36/53 | 37.5 | 51.2 / 320 | 14.1 | 169 |
+| Qwen4-35B-A3B, reasoning low | 9/9 | stopped | | | | 317 |
+| Flint 1.1 Q3, reasoning unbounded | 3/3 | stopped | | | | 341 |
+
+**Line-window recall measured volume, not detection.** Every config's near
+count matches its random baseline. Most defect commits are small, so a
+3-line margin covers much of a file's added lines, and any finding on the
+right file tends to count. Qwen3-Coder's 36 came from 1533 findings on 53
+defect files, up to 320 findings on one commit, much of it filler ("does
+not handle complex numbers"; "potential division by zero ... though guard
+clause prevents this"). The ranking metric is now judged recall: blind
+judges decide, per defect, whether any of a config's findings names the
+actual bug (`bench/PROTOCOL.md`, amendment 1).
 
 The incumbent finds planted bugs (9/9 needles, 7/9 fixture defects) and
 nothing real: 467 of its 473 per-file answers on the defect, clean and real
@@ -163,15 +179,14 @@ real defects that precision came from silence.
 Qwen4 with reasoning at `low` fails the time gate: on a 15-file branch diff
 it took 317 s. With thinking off it is within budget, but fit places part of
 its experts in host RAM, and it takes three to four times as long as Gemma 4
-on the same needle diffs. Gemma 4 leads it on recall in every defect class
-(security: 4 of 16 against 1 of 16) at under half the time.
+on the same needle diffs.
 
 Flint 1.1 always reasons; its template has no switch or effort level. Left
 unbounded it filled the 8192-token cap on most chunks and took 341 s on an
 8-file diff, so it is re-screened with a 1024-token reasoning budget.
 
-Qwen3.8-27B finds the most so far (security: 7 of 16; correctness: 9 of 17;
-every needle on the exact line) but fails the time gate at 4 slots: commits
+Qwen3.8-27B put every needle finding on the exact line, but it fails the
+time gate at 4 slots: commits
 touching 29 and 32 files took 311 s and 370 s. As a dense 27B it decodes at
 about 10 tokens/s per slot, and with thinking off it reasons out loud in its
 answer, so some chunks run to the 1536-token cap. It is re-screened at 8
