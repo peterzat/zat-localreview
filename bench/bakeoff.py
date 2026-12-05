@@ -47,7 +47,10 @@ TRUTH = json.loads((BENCH / "fixtures" / "ground-truth.json").read_text())
 DEFECTS_PATH = BENCH / "defects.json"
 
 NEEDLE_HAYSTACKS = ["big-4", "big-3", "big-1"]
-REAL_HAYSTACKS = ["big-4", "big-3", "big-2", "big-1"]
+# big-2 (zat.env 6240448) and big-3 (9533660) each introduced a defect a later
+# commit fixed; they are scored in the defects suite instead. Counting a
+# true positive on them as noise would penalize the models that found it.
+REAL_HAYSTACKS = ["big-4", "big-1"]
 CLEAN_FIXTURES = {"03", "05", "06", "09", "10"}
 DIFF_MARKER = "=== DIFF ==="
 # zat.env kills a provider at 300s. A review that needs more is a lost review.
