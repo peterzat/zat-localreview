@@ -1,0 +1,331 @@
+diff --git a/BACKLOG.md b/BACKLOG.md
+new file mode 100644
+index 0000000..8e10313
+--- /dev/null
++++ b/BACKLOG.md
+@@ -0,0 +1,10 @@
++# Backlog
++
++Durable register of considered proposals that were deferred, scoped out, or
++rejected. Read before drafting a new SPEC.md; swept at turn close.
++
++### tester-design-testing-meta
++- **One-line description:** `/tester design` writes the durable contract section to TESTING.md but does not produce a TESTING_META footer; only audit mode does. Cross-skill consumers of TESTING.md metadata (e.g., `/pr` reading review metadata for PR descriptions) cannot tell from metadata alone that a design contract exists in the file. Adding a design-mode TESTING_META (with fields like `contract_shape`, `line_count`, `rollout_count`, `contract_date` rather than the audit's block/warn/note counters) would close this gap.
++- **Why deferred:** Out of scope for the current /tester design D.4/D.5.5/D.6 ordering fix turn (SPEC 2026-05-01). No current consumer breaks today (`/pr` and others handle absent TESTING.md and absent metadata gracefully); the contract is human-readable in TESTING.md.
++- **Revisit criteria:** A skill or workflow needs to programmatically detect "this project has a design contract" without reading TESTING.md content, OR `/pr`'s PR-description generation grows logic that would benefit from contract metadata, OR a downstream user reports the gap.
++- **Origin:** spec 2026-05-01
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1343f84..1c3b664 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -52,7 +52,7 @@ This file is for developers modifying this repo: what each piece is, what must s
+ - **Builder/verifier tool boundary.** Codereview has `Bash(*)` but no Edit/Write (verifier-only); codefix has Edit but no Write (modifies existing code, does not create files). The "Never fix code yourself" instruction (codereview, in Prompt Design Principles) and the explicit do-not-modify list (codefix) are the only guards against `sed -i` or shell-redirect bypass. Writer skills (`/spec`, `/tester`, `/security`) carry Write/Edit because they create and update working documents — `/tester` in particular had Write/Edit added when `/tester design` landed so it could write the durable contract section of TESTING.md. All BACKLOG.md mutations by `/spec` and `/tester` still flow through `spec-backlog-apply.sh` (see the Sweep manifest bullet); Write/Edit on BACKLOG.md from inside a skill is a regression.
+ - **BACKLOG.md prompt contracts.** Three intra-spec producer/consumer handoffs with no runtime gate: `### Backlog Sweep` (produced in Step 3c.5, consumed in Step 3g, summarized in Step 5); `### Revisit candidates` (produced in Step 3d, consumed in Step 3g); and the four-field entry template (`One-line description`, `Why deferred`, `Revisit criteria`, `Origin`) duplicated between Step 3c and the BACKLOG.md Format section. A subsection rename or field rename in one site silently misses entries in the other.
+ - **Sweep manifest stdin interface.** Spec Step 3g and `/tester design` Step D.6 pipe manifests to `bin/spec-backlog-apply.sh` via heredoc; the script parses `delete:`, `adopt:`, `purge-origin:`, and `append:` / `end-append` ops and mutates BACKLOG.md deterministically. All BACKLOG.md mutations flow through the script; no Write/Edit on BACKLOG.md from inside the skills. This split exists precisely so LLM non-compliance on state-mutation edits cannot silently rot BACKLOG.md: the skill decides; the script executes. Op prefixes, the `end-append` delimiter, and the annotation regex (`(ACTIVE in spec YYYY-MM-DD)`) must stay identical between skill and script. `purge-origin`'s carve-out for ACTIVE-annotated entries lives in the script's awk and is what lets `/tester design` dedup prior rollout entries without destroying adopted work. `append:`'s same-name collision check (with or without annotation) is the gate that stops `/tester design` from producing duplicate headings on revision.
+-- **Tester/spec cross-skill contracts.** Four contact points where `/tester` prose must agree with `/spec` prose (or with itself). (1) The BACKLOG.md four-field entry template is duplicated in `/spec` (Step 3c and BACKLOG.md Format section) and `/tester` (Design Mode Step D.5); a field rename in any one site breaks consumers. (2) `tester design YYYY-MM-DD` is a canonical Origin form listed in `/spec`'s BACKLOG.md Format and emitted by `/tester design`; drift on either side means tester entries look ad-hoc to `/spec`'s sweep and overlap scans. (3) `# Durable test-architecture contract` is the exact H1 heading `/tester` Design Mode Step D.4 writes and `/tester` audit Step 5 preserves; a rename in one site means audit mode stops preserving the contract. (4) `/tester design` Step D.5.5 posts a fixed five-component pre-apply checklist (signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, conditional SPEC tension) to the user before the script in Step D.6 mutates BACKLOG.md; the checklist is always-on, the SPEC tension component is flag-not-block, and `tests/lint-skills.sh` enforces all five component names plus both guards. This is the user's only course-correct surface for proportionality and overlap calls; silent drift on a component name or on the always-on/flag-not-block guards shrinks that surface.
++- **Tester/spec cross-skill contracts.** Four contact points where `/tester` prose must agree with `/spec` prose (or with itself). (1) The BACKLOG.md four-field entry template is duplicated in `/spec` (Step 3c and BACKLOG.md Format section) and `/tester` (Design Mode Step D.5); a field rename in any one site breaks consumers. (2) `tester design YYYY-MM-DD` is a canonical Origin form listed in `/spec`'s BACKLOG.md Format and emitted by `/tester design`; drift on either side means tester entries look ad-hoc to `/spec`'s sweep and overlap scans. (3) `# Durable test-architecture contract` is the exact H1 heading `/tester` Design Mode Step D.6 step 1 writes (Step D.4 only drafts in memory; the actual write moved to D.6 to make D.5.5 a true pre-mutation gate) and `/tester` audit Step 5 preserves; a rename in one site means audit mode stops preserving the contract. (4) `/tester design` Step D.5.5 posts a fixed five-component pre-apply checklist (signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, conditional SPEC tension) to the user before any TESTING.md or BACKLOG.md mutation in Step D.6; the checklist is always-on, the SPEC tension component is flag-not-block, and `tests/lint-skills.sh` enforces all five component names, both guards, and the D.4-drafts/D.6-writes ordering (D.4 has no imperative-write phrasing; D.6 step 1 owns the H1-replace revision-behavior text). This is the user's only course-correct surface for proportionality and overlap calls; silent drift on a component name or on the always-on/flag-not-block guards or on the ordering shrinks that surface.
+ 
+ When editing any skill, hook, or bin script, run `tests/run-all.sh` afterward. If you add a new contract point (new marker, new cross-skill field, new shared path), add a corresponding lint check.
+ 
+diff --git a/CODEREVIEW.md b/CODEREVIEW.md
+index 9f07e85..46166f9 100644
+--- a/CODEREVIEW.md
++++ b/CODEREVIEW.md
+@@ -1,17 +1,17 @@
+-## Review -- 2026-05-01 (commit: 38157a3)
++## Review -- 2026-05-01 (commit: 0ec93bb)
+ 
+-**Review scope:** Light review. Working-tree diff touches only `README.md` (one plain documentation file). No code or configuration files modified. Two changes: (1) "Four modes" -> "Six modes" in the `/spec` section to match the existing six-bullet list, and (2) a new Roadmap preamble plus "Since v1.3 (ongoing)" section listing four already-shipped post-v1.3 enhancements.
++**Review scope:** Refresh review. Focus: CLAUDE.md and README.md (new working-tree edits since prior review). Already-reviewed (re-checked for interactions only): claude/skills/tester/SKILL.md, tests/lint-skills.sh. Prior review (same commit, working-tree diff) had 0 BLOCK / 0 WARN / 2 NOTE; both prior NOTEs are addressed by these working-tree changes.
+ 
+-**Summary:** Documentation update reconciling the README with the current state of `main`. Light review scope (factual accuracy of docs, right change to make) per the codereview tier policy.
++**Summary:** CLAUDE.md bullet (3) and (4) under "Tester/spec cross-skill contracts" rewritten to reflect the new D.4-drafts / D.6-writes split, and README.md lines 316 and 685 expanded from "before BACKLOG.md mutates" to "before any TESTING.md or BACKLOG.md mutation" with a sentence explaining the draft/write split. Both updates are factually accurate per the current claude/skills/tester/SKILL.md prose. `tests/run-all.sh` passes with the 510-check baseline preserved (no new lint added in this slice). External reviewer (openai o3) emitted two BLOCK-tagged findings on tests/lint-skills.sh; both are false positives, downgraded with rationale.
+ 
+ **External reviewers:**
+-Skipped (light review).
++[openai] o3 (high) -- 5445 in / 2749 out / 2624 reasoning -- ~$.0538
+ 
+ ### Findings
+ 
+-No issues found.
+-
+-Verified: v1.3 is the most recent tag (`git tag --list 'v*'`); the six-bullet `/spec` mode list (Interview / Direct / Evolve / Propose / Plan / Backlog) at README.md:201-206 matches the new "Six modes" header; `# Durable test-architecture contract` H1 and `Origin: tester design YYYY-MM-DD` references resolve in `claude/skills/tester/SKILL.md`; Step D.5.5 pre-apply checklist exists in tester SKILL.md:413; `bin/codereview-marker` script is present and executable; `purge-origin:` / `append:` / `end-append` ops in `bin/spec-backlog-apply.sh` match the description. The four "Since v1.3" bullets are distinct from items already listed in "Done (v1.3)" (which covered Plan mode and the BACKLOG.md convention itself, not the post-v1.3 enhancements). No broken internal references, no accidental secret leaks, no factual errors.
++[NOTE] (openai) tests/lint-skills.sh:1135 and :1163 -- Reviewer flagged `${TESTER_D5_LINE}` / `${TESTER_D6_LINE}` as unbound under `set -u`; verified false positive
++  Evidence: o3 emitted `[BLOCK]` on both lines claiming the variables are referenced without being set. Both variables are unconditionally assigned at lines 1022 and 1024 of the same script (`grep -n ... | head -1 | cut -d: -f1`). Under `set -u`, `[[ -n "${VAR}" ]]` succeeds on an empty-but-set variable; only truly unset variables trigger `unbound variable`. The 510/510 test run confirms execution is clean. No code change warranted.
++  Suggested fix: None. Findings preserved in this report for audit trail per the provider-tag preservation rule.
+ 
+ ### Fixes Applied
+ 
+@@ -19,9 +19,11 @@ None.
+ 
+ ### Accepted Risks
+ 
+-None.
++- **PII in source files** (hw-bootstrap.sh, LICENSE, NOTICE, README.md, and other references to `peterzat`): Inherent to a personal dotfiles repo. Reviewed and accepted.
++- **Tag-bypass regex in pre-push hook** (hooks/pre-push-codereview.sh:111): Combined branch+tag push could skip codereview gate. Defense-in-depth gap, not actively exploitable since the hook is advisory and user-controlled.
++- **Predictable `/tmp/.claude-codereview-<8hex>` marker path** (`bin/codereview-marker`, `bin/codereview-skip`, `hooks/pre-push-codereview.sh`): Marker write follows symlinks at the predictable path; on a single-user dev box with sticky `/tmp` and non-secret payload, exploitation requires a co-resident UID.
+ 
+ ---
+-*Prior review (2026-05-01): refresh review of `bin/codereview-marker` extraction (commit ba621cf and follow-on commits 6240448, 38157a3). 0 BLOCK / 1 WARN auto-fixed (directory listing entries in README.md and CLAUDE.md) / 2 NOTE (hook fail-open behavior; COST_LOG split-Bash-call vulnerability noted as future spec evolution).*
++*Prior review (2026-05-01): full review of claude/skills/tester/SKILL.md (D.4/D.5.5/D.6 draft-then-write split), tests/lint-skills.sh (3 new structural checks), and SPEC.md replacement turn. 0 BLOCK / 0 WARN / 2 NOTE on CLAUDE.md and README.md drift, both scoped out of that turn and addressed by this refresh.*
+ 
+-<!-- REVIEW_META: {"date":"2026-05-01","commit":"38157a3","reviewed_up_to":"38157a300190255a81c612a45e72542fe113cfbd","base":"origin/main","tier":"light","block":0,"warn":0,"note":0} -->
++<!-- REVIEW_META: {"date":"2026-05-01","commit":"0ec93bb","reviewed_up_to":"0ec93bbabd6c23e76b9eb833563d05e80b8ddaaa","base":"origin/main","tier":"refresh","block":0,"warn":0,"note":1} -->
+diff --git a/README.md b/README.md
+index 4619a73..80b42e6 100644
+--- a/README.md
++++ b/README.md
+@@ -313,7 +313,7 @@ For external or cloned projects, SPEC.md describes what you are building or chan
+ - *Revision:* `/tester design` again replaces the contract section and dedups prior `tester design`-origin rollout entries in BACKLOG.md, except entries annotated `(ACTIVE in spec YYYY-MM-DD)` which are preserved as committed spec work. `git diff` shows what changed.
+ - *Reject:* `git checkout TESTING.md BACKLOG.md` reverts the design when the files existed before the run; `rm -f TESTING.md BACKLOG.md` clears them when this run created them. No marker files, no hidden state.
+ - *Audit after design:* `/tester` appends its dated finding ABOVE the contract H1; the contract section below is preserved intact.
+-- *Pre-apply checklist (visible to user):* before BACKLOG.md mutates, design mode posts a fixed five-component block — signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, and a conditional SPEC tension line when SPEC.md punts the testing surface this rollout fills. Always-on, never gated. The SPEC tension line is flag-not-block (post and proceed; the user can interrupt). This is the user's course-correct surface for the proportionality and overlap calls the LLM made silently in earlier steps.
++- *Pre-apply checklist (visible to user):* before any TESTING.md or BACKLOG.md mutation, design mode posts a fixed five-component block — signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, and a conditional SPEC tension line when SPEC.md punts the testing surface this rollout fills. The contract is drafted in memory in Step D.4 and only written in Step D.6 step 1, so the checklist is a true pre-mutation gate: nothing has changed on disk yet when it appears. Always-on, never gated. The SPEC tension line is flag-not-block (post and proceed; the user can interrupt). This is the user's course-correct surface for the proportionality and overlap calls the LLM made silently in earlier steps.
+ 
+ **More proxy, less critic.** The design-mode prompt pushes projects toward measurable proxies (latency windows, perceptual-hash tolerance, JSON-schema adherence, baseline diffs) rather than adding another critic (an LLM reading output). This is the oracle/proxy/critic split from [The Bitter Lesson of Agentic Coding](https://agent-hypervisor.ai/posts/bitter-lesson-of-agentic-coding/): critics are cheap and weak (shared blind spots with the generator); proxies catch regressions the generator cannot see.
+ 
+@@ -682,7 +682,7 @@ Releases are tagged as snapshots when a useful checkpoint has accumulated, not a
+ ### Since v1.3 (ongoing)
+ 
+ - [x] `/tester design` mode: writes or revises a durable test-architecture contract under the exact `# Durable test-architecture contract` H1 in `TESTING.md`, plus rollout entries in `BACKLOG.md` (each with `Origin: tester design YYYY-MM-DD`). Contract shape (greenfield seed / growing two-tier / mature full-dimension) is sized to project signals discovered at runtime — a new prototype does not get a three-tier dispatcher. The contract is a cold-open reference: a fresh session reads it and knows how to run the suite without reading anything else. Revision replaces the contract section; prior tester-design rollout entries are deduped (with ACTIVE-in-spec preservation).
+-- [x] `/tester design` pre-apply checklist (Step D.5.5): a fixed five-component block posted to the user before `BACKLOG.md` mutates — signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, and an optional SPEC-tension flag when the project's SPEC.md punts the testing surface this rollout fills. Always-on (no flag-gating); the SPEC-tension component is flag-not-block (post and proceed; the user can interrupt). Course-correct surface for the proportionality and overlap calls the LLM made silently in earlier steps.
++- [x] `/tester design` pre-apply checklist (Step D.5.5): a fixed five-component block posted to the user before any TESTING.md or BACKLOG.md mutation — signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, and an optional SPEC-tension flag when the project's SPEC.md punts the testing surface this rollout fills. The checklist is a true pre-mutation gate: Step D.4 drafts the contract in memory and Step D.6 step 1 owns the actual write, so nothing on disk has changed when the checklist appears. Always-on (no flag-gating); the SPEC-tension component is flag-not-block (post and proceed; the user can interrupt). Course-correct surface for the proportionality and overlap calls the LLM made silently in earlier steps.
+ - [x] BACKLOG manifest extensions in `bin/spec-backlog-apply.sh`: `purge-origin:` op removes every entry whose Origin starts with a given prefix while preserving any heading annotated `(ACTIVE in spec YYYY-MM-DD)`, and `append:` / `end-append` block writes a new entry with verbatim body. The `Coordinate with: <other-entry-name>` field on rollout entries marks topical overlap with a non-tester BACKLOG entry. Both `/spec` and `/tester design` mutate BACKLOG.md exclusively via this script, so LLM non-compliance on state-mutation edits cannot silently rot the register.
+ - [x] `bin/codereview-marker` script: deterministic computation of the codereview push marker hash. Replaces parallel bash snippets in codereview's Step 8 and the pre-push hook (which had to stay byte-for-byte identical) with one shared implementation, eliminating an LLM-split-Bash-call failure mode where `${UPSTREAM}` was lost between Bash tool calls and the marker silently fell through to the empty-tree hash. Three-case upstream contract handles `@{upstream}` present, `@{upstream}` absent but `origin/<branch>` present, and neither.
+ 
+diff --git a/SPEC.md b/SPEC.md
+index 109b7ba..8d9c9b9 100644
+--- a/SPEC.md
++++ b/SPEC.md
+@@ -1,48 +1,41 @@
+-## Spec — 2026-05-01 — Deterministic codereview marker write/verify script
++## Spec — 2026-05-01 — /tester design D.4/D.5.5/D.6 ordering fix
+ 
+-**Goal:** Eliminate the LLM-split-Bash-call failure mode in codereview's marker write (and the related UPSTREAM derivations in Steps 2 and 5.5) by extracting all UPSTREAM / PROJ_HASH / DIFF_HASH computation into a deterministic shared `bin/` script that codereview and the pre-push hook both invoke. Replaces the current parallel-bash-snippets contract (where the codereview skill prose and the hook script must stay byte-for-byte identical) with a single shared implementation no prose-vs-prose drift can break.
++**Goal:** Restore Step D.5.5 (the pre-apply checklist shipped earlier today) as a TRUE pre-mutation gate by removing the file-write semantic from Step D.4. Currently D.4 writes the contract to TESTING.md before D.5.5 fires, so the checklist is post-mutation for TESTING.md and the LLM correctly recognizes it as redundant with D.7's report — collapsing it. The fix makes D.4 a draft-in-memory step, has D.5.5 reference the draft, and consolidates the actual write into D.6 step 1. After this turn, D.5.5 is the unambiguous "stop and let the user veto before any TESTING.md or BACKLOG.md mutation" gate.
+ 
+ ### Acceptance Criteria
+ 
+-- [x] **Marker script exists with three-case upstream contract.** A new `bin/` shell script (one dual-mode script or a write/verify pair — implementation choice) computes the codereview push marker hash from the project's working-tree state. The script handles three upstream cases consistently: (a) `@{upstream}` resolves — diff against that ref; (b) `@{upstream}` does not resolve but `origin/<current-branch>` does — diff against `origin/<current-branch>` (the PanelForge case the prior bash snippet handled correctly only when run as one Bash invocation); (c) neither resolves — diff against the empty tree (first push of a new branch). The script also encapsulates `PROJ_HASH` derivation from the repo root (currently duplicated across `bin/codereview-skip`, `hooks/pre-push-codereview.sh`, and codereview SKILL.md Step 8) and the marker file path template. Uses `set -euo pipefail`, idempotent, shellcheck clean at warning level.
++- [x] **D.4 has draft-in-memory semantics.** The Step D.4 section in `claude/skills/tester/SKILL.md` is renamed and reworded so the LLM understands its job is to compose the contract content, not to write to TESTING.md. The opening prose names this explicitly (e.g., "Draft the contract section in memory; no file write happens here — Step D.6 owns the write"). The proportionality rules (greenfield ~50 lines soft cap, growing two-tier, mature full-dimension) and the 6-section minimum structure (cold-open, entry point, duration philosophy, proxy/drift, human-eval, what-not-to-test) stay intact in D.4 — they are drafting guidance, not write instructions. The phrase "at the bottom of TESTING.md" with imperative-write framing is removed.
+ 
+-- [x] **Codereview Step 8 invokes the script.** `claude/skills/codereview/SKILL.md` Step 8 (Write Marker File) replaces its current bash snippet with a single invocation of the new script. The skill prompt contains zero `UPSTREAM=$(git rev-parse --abbrev-ref '@{upstream}'` patterns, zero inline `if git rev-parse "${UPSTREAM}"` branching, zero inline `git diff "${UPSTREAM}" ... | sha256sum` computation. Step 8 reduces to a one-line script call (plus the existing "Do NOT write the marker if any BLOCK items remain" guard).
++- [x] **D.4 no longer carries the revision-behavior text.** The paragraph beginning "Revision behavior: if a prior `# Durable test-architecture contract` H1 exists in TESTING.md, replace everything from that H1 through the end of the file with the new contract" is removed from D.4 (where the write semantic justified its presence). It moves to D.6 step 1, where the actual write happens.
+ 
+-- [x] **Pre-push hook invokes the script.** `hooks/pre-push-codereview.sh` replaces its inline UPSTREAM derivation, BASE selection, and DIFF_HASH computation with a call to the same script (verify mode, or peer verify script). The hash-comparison logic in the hook (marker file present, hash matches, BLOCK guard) is unchanged; only the hash *computation* moves into the script. The hook's single-shell-process correctness is preserved.
++- [x] **D.5.5 references the in-memory draft, not a written file.** D.5.5's "contract shape + line count" component prose updates to make clear the line count is from the LLM's drafted contract (not from TESTING.md on disk). The earlier phrasing "the contract section just written to TESTING.md" or equivalent post-write framing is removed. The 5 components and the always-on / flag-not-block guards stay intact (existing lint already enforces these).
+ 
+-- [x] **Steps 2 and 5.5 hardened against shell-state-loss.** `claude/skills/codereview/SKILL.md` Step 2 (refresh detection) and Step 5.5 (external reviewers) currently each derive `UPSTREAM` and reference it later in the same bash block. Both sites are restructured so the LLM-split-Bash-call failure mode cannot apply: either by invoking the new script for any UPSTREAM-dependent computation, or by collapsing the derivation and use into a single self-contained one-line pattern (e.g., `git diff "$(git rev-parse --abbrev-ref '@{upstream}' 2>/dev/null || echo "origin/$(git rev-parse --abbrev-ref HEAD)")" -- ...`). The acceptance check is structural: no multi-statement bash block in the SKILL.md sets `UPSTREAM=` and references `${UPSTREAM}` on a later line.
++- [x] **D.6 step 1 is the unambiguous TESTING.md write step.** The step's prose names it as the single TESTING.md mutation point (not a restatement of D.4). The revision-behavior text from former D.4 lives here: "If a prior `# Durable test-architecture contract` H1 exists in TESTING.md, replace everything from that H1 through the end of the file. Content above the H1 stays intact. If no prior contract existed, append the H1 block (or create TESTING.md containing only the H1 + body if the file did not exist)." D.6 step 2 (BACKLOG manifest via `spec-backlog-apply.sh`) is unchanged.
+ 
+-- [x] **Bare-name PATH invocation.** Codereview SKILL.md and the pre-push hook invoke the new script(s) by bare name (no `bin/` prefix). The script(s) are symlinked into `~/bin/` by `zat.env-install.sh` alongside `spec-backlog-apply.sh` and `codereview-skip`. The same lint pattern that protects `spec-backlog-apply.sh` from `bin/` prefix drift covers the new script(s).
++- [x] **New lint checks in `tests/lint-skills.sh`.** Under the existing Tester/spec cross-skill contracts section, three new structural checks: (a) D.4 body (between the `### Step D.4` anchor and the `### Step D.5` anchor) contains a draft / design / "no file write" / "in memory" phrase indicating it does not write. (b) D.4 body does NOT contain the imperative "at the bottom of TESTING.md" phrasing or any other phrase asserting an immediate file write at this step. (c) D.6 step 1 (between the `### Step D.6` anchor and the `### Step D.7` anchor) contains the revision-behavior text (specifically the literal `replace everything from that H1` or close variant). The existing D.5.5 anchor / position / 5-component checks continue to pass without modification.
+ 
+-- [x] **Behavioral test coverage for the three upstream cases plus empty diff.** A new `tests/test-codereview-marker.sh` (or extension of `tests/test-pre-push-hook.sh`) exercises four scenarios in isolated `mktemp`-d git repos: (a) `@{upstream}` set and resolves; (b) `@{upstream}` unset but `origin/<branch>` resolves (the PanelForge case, named explicitly in the test description); (c) neither resolves; (d) only excluded review files differ from upstream (empty effective diff). Each scenario asserts the script's hash output is stable across two invocations and matches what the hook would compute for the same state. The new suite is wired into `tests/run-all.sh`.
+-
+-- [x] **Lint coverage in `tests/lint-skills.sh`.** New checks under a Codereview marker contracts section (or extension of the existing Marker file gating section): (a) `has` check that `claude/skills/codereview/SKILL.md` Step 8 contains the script invocation by bare name. (b) `hasnt` checks that Step 8 does not contain the inline patterns it replaced (`UPSTREAM=$(git rev-parse --abbrev-ref`, `if git rev-parse "${UPSTREAM}"`, `git diff "${UPSTREAM}" ... | sha256sum`). (c) `has` check that the pre-push hook contains the script invocation. (d) `hasnt` check that the SKILL.md does not invoke the new script with a `bin/` prefix. (e) The shellcheck loop already covers any new script in `bin/` automatically.
+-
+-- [x] **CLAUDE.md contract bullet updated.** The `Marker hash computation` bullet under Prompt/infrastructure boundary in `CLAUDE.md` is rewritten to reflect that hash computation is now performed by a shared `bin/` script invoked by both codereview and the hook (single source of truth) rather than parallel bash snippets that must stay byte-identical. The bullet names the script and explains the failure mode that motivated the change (LLM-split-Bash-call shell-state-loss surfaced in PanelForge).
+-
+-- [x] **No regressions, marker round-trips end-to-end.** `tests/run-all.sh` succeeds with all prior 456 checks still passing (or intentionally updated where this turn invalidates a prior anchor) plus the new behavioral tests from criterion 6 and lint checks from criterion 7. End-to-end smoke verification: a manual `/codereview` run on a branch lacking `@{upstream}` (the PanelForge condition) produces a marker hash that matches what the pre-push hook computes for the same state.
++- [x] **No regressions.** `tests/run-all.sh` succeeds with the existing 504-check baseline preserved (or intentionally updated where any prior anchor is invalidated by this turn). The existing D.5.5 lint checks (anchor exists, position D.5 < D.5.5 < D.6, all 5 components named, always-on, flag-not-block) continue to pass.
+ 
+ ### Context
+ 
+-**Why this turn, why now.** The marker-write extraction was identified as the "highest-value next improvement" in the 2026-04-09 spec's proposal section, then deferred for `/tester design` (shipped 2026-04-24) and the design-mode hardening (shipped 2026-05-01 earlier today). The bug surfaced again in PanelForge after `/tester design` landed: the codereview skill silently wrote an empty-tree marker hash on a branch lacking `@{upstream}` tracking, while the pre-push hook computed the correct `origin/<branch>` hash from the same state, and the push was blocked silently. The hash divergence is purely a shell-state-loss artifact: codereview and the hook share byte-for-byte identical UPSTREAM derivations on paper, but Bash tool calls do not preserve shell variables across invocations, so when the LLM splits the Step 8 snippet for readability, `${UPSTREAM}` is empty in the second call and the else-branch (empty-tree fallback) runs.
++**Why this turn.** External audit of the prior turn's hardening identified a real structural ambiguity that explains the D.5.5 compliance failure observed on two PanelForge runs (the new pre-apply checklist did not fire as a structured 5-component block; the LLM collapsed it into D.7's post-mortem report). Re-reading the SKILL prose: D.4 says "Write the contract under the EXACT H1 heading `# Durable test-architecture contract` at the bottom of TESTING.md" — that's a write-to-disk semantic, so TESTING.md is mutated by the time D.5.5 fires. D.5.5 then references "the line count of the contract section just written to TESTING.md," which only makes sense AFTER a write. D.6 step 1 then says "Write the contract to TESTING.md" again. From the LLM's reading, D.5.5 has the same epistemic position as D.7 (both post-write commentary on already-mutated state), so the LLM correctly recognizes the redundancy and skips D.5.5. The hardening turn shipped a feature that's structurally dormant.
+ 
+ **Design choices made (alternatives on request).**
+ 
+-- **Move UPSTREAM derivation into the script, not just the hash computation.** Alternative: keep `UPSTREAM=` in the SKILL prompt and pass it as an argument to the script. Chose to encapsulate UPSTREAM derivation entirely because the prompt contract is what's vulnerable to LLM splitting; reducing the prompt to a single bare-name script call eliminates the failure mode at the source.
+-- **Implementation choice (single dual-mode script vs. write/verify pair).** Alternative: prescribe one or the other in the criteria. Left as implementer's choice because the contract is behavioral (codereview writes, hook verifies, both compute the same hash for the same state); the file layout doesn't matter to correctness.
+-- **Harden Steps 2 and 5.5 in the same turn.** Alternative: only fix Step 8 (the observed failure) and defer 2 and 5.5. Chose to harden all three because they have the identical vulnerability pattern; fixing one and leaving the others is asking the same bug to surface in a different code path. The marginal cost of restructuring 2 and 5.5 alongside 8 is small.
+-- **Self-contained one-liner is acceptable for Steps 2 and 5.5.** Alternative: require Steps 2 and 5.5 to use the new script too. Allowed self-contained one-liners because they're the simplest fix when the snippet only needs UPSTREAM once and immediately; the script call is overkill for those sites. The criteria is structural (no multi-statement UPSTREAM= ... ${UPSTREAM} pattern), not prescriptive about which fix is used.
+-- **No changes to other skills.** Alternative: extend the script to /security and /tester audit too. Out of scope; this turn is the codereview-specific UPSTREAM contract. Other skills can adopt the script in a future turn if they hit the same failure mode.
++- **D.4 as draft, D.6 as write.** Alternative: keep D.4 as the write step and remove D.6 step 1 entirely. Chose draft-then-write because it makes D.5.5 a natural pre-mutation gate (no mutations between D.4 and D.5.5; the user can interrupt without anything to revert). Removing D.6 step 1 would still leave D.5.5 as a recap rather than a gate. The fix is structural, not cosmetic.
++- **Move revision-behavior text to D.6, not duplicate it.** Alternative: leave the H1-replace text in D.4 and also reference it in D.6. Chose move because duplicate prose drifts; the revision behavior is a write-time concern, so it belongs at the write site.
++- **Lint enforces structure, not behavior.** Alternative: add a behavioral test that spawns a subagent and greps its output for the 5-component pattern. Chose to defer the behavioral test (out of scope for this turn) because it's real engineering work; the structural lint is the cheap fix that catches drift, and PanelForge re-run is the manual behavioral validation.
++- **No update to D.5.5's 5-component spec.** The components stay (signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, optional SPEC tension); only the prose framing of "from your draft" vs. "from the written file" shifts. The user's experience of the checklist is unchanged in shape.
+ 
+-**Files affected (rough enumeration; the implementer refines).** `bin/<new-script(s)>` (the work), `claude/skills/codereview/SKILL.md` (Step 8 replaced; Steps 2 and 5.5 restructured), `hooks/pre-push-codereview.sh` (hash computation moves to script call), `tests/lint-skills.sh` (new lint checks; existing Marker file gating section may need updating), `tests/test-codereview-marker.sh` (new) or `tests/test-pre-push-hook.sh` (extended), `tests/run-all.sh` (wires new suite if added), `zat.env-install.sh` (symlinks new script(s) into `~/bin/`), `CLAUDE.md` (Marker hash computation bullet rewritten).
++**Validation path.** Lint and behavioral tests verify structural compliance. Behavioral compliance (does the LLM actually post the 5-component block on a real `/tester design` run?) is validated by manually re-running `/tester design` on PanelForge after this turn lands. Success: the agent posts a structured 5-component block before any TESTING.md or BACKLOG.md mutation, and `git diff TESTING.md` shows no change at the point the checklist appears in the agent's output. If the checklist still doesn't fire after this fix, the issue is deeper than ordering and warrants investigation beyond prose tuning.
+ 
+-**Out of scope this turn.** Changes to /security, /tester audit, /spec, or other skills' bash snippets. The shell-state-loss vulnerability pattern likely exists elsewhere; tackle when observed, not preemptively.
++**Files in scope.** `claude/skills/tester/SKILL.md` (D.4, D.5.5, D.6 step 1 prose changes), `tests/lint-skills.sh` (3 new structural checks). Out of scope: D.1, D.2, D.3, D.5, D.7, the BACKLOG manifest format, the marker script, any cross-skill files, README.md, CLAUDE.md.
+ 
+-**Relevant zat.env practices.** Shell scripts use `set -euo pipefail`, are idempotent, guard with existence checks, and stay shellcheck-clean at warning level (existing scripts and lint enforce this). Prompt/infrastructure boundary: this turn is the model case for the boundary — the failure was a prose-prose contract (codereview SKILL.md prose vs. hook script prose) drifting silently because of an LLM-execution artifact. The fix replaces both sites with a script call, eliminating the boundary entirely. Coding practices: small committable increments — script lands first with its tests, then SKILL.md edits, then hook edits, then lint, then docs, with `tests/run-all.sh` between each. Writing-style: professional, direct, concise.
++**Audit Finding 3 (deferred).** The same audit flagged that `/tester design` produces no `TESTING_META` footer (audit mode owns metadata; design mode does not write one). This is a real cross-skill visibility gap around `/pr` consumers but no current consumer breaks. Captured separately in `BACKLOG.md` as `tester-design-testing-meta` for a future turn; not part of this scope.
+ 
+-**BACKLOG.md adoption.** This spec adopts the `deterministic-marker-write` entry in `BACKLOG.md` (Origin: spec 2026-05-01). After this spec lands, the entry's heading should be annotated with `(ACTIVE in spec 2026-05-01)` via `spec-backlog-apply.sh`'s `adopt:` op so the BACKLOG state reflects that the entry is being actively worked on.
++**Relevant zat.env practices.** Skill files self-contained, ≤ ~500 lines (tester/SKILL.md is at 532; this turn's edits are net-neutral or slightly negative on line count — moving prose between sections, not adding bulk). Prompt/infrastructure boundary: this turn is purely a prompt-design fix. No script changes; no contract points added. Coding practices: small committable increment — D.4/D.5.5/D.6 edits land first as one commit, lint checks land second, with `tests/run-all.sh` between each.
+ 
+ ---
+-*Prior spec (2026-05-01): /tester design hardening from PanelForge feedback. 9/9 criteria met. Shipped Step D.5.5 pre-apply checklist (always-on, flag-not-block on SPEC tension), extended D.1 overlap scan to all BACKLOG entries, Coordinate-with field for overlap-detected rollouts, softened greenfield line cap, Why-deferred boilerplate soft hint, plus lint coverage and doc updates. 456 checks pass across 4 suites; codereview and security clean. Committed in `ba621cf` and pushed to `origin/main`.*
++*Prior spec (2026-05-01): Deterministic codereview marker write/verify script. 9/9 criteria met. Shipped `bin/codereview-marker` (write/hash/path subcommands), refactored codereview SKILL.md and the pre-push hook to invoke the shared script, hardened Steps 2/5.5 against shell-state-loss, added 33 behavioral tests (`tests/test-codereview-marker.sh`) and 15 lint checks. 504 checks pass across 5 suites.*
+ 
+-<!-- SPEC_META: {"date":"2026-05-01","title":"Deterministic codereview marker write/verify script","criteria_total":9,"criteria_met":9} -->
++<!-- SPEC_META: {"date":"2026-05-01","title":"/tester design D.4/D.5.5/D.6 ordering fix","criteria_total":6,"criteria_met":6} -->
+diff --git a/claude/skills/tester/SKILL.md b/claude/skills/tester/SKILL.md
+index c084db4..d5ecbf7 100644
+--- a/claude/skills/tester/SKILL.md
++++ b/claude/skills/tester/SKILL.md
+@@ -318,14 +318,22 @@ yourself; not to the user) and adjust the draft:
+   reading the contract (only) should know how to run the suite and add
+   a new test without reading other files.
+ 
+-### Step D.4: Write the contract section
++### Step D.4: Draft the contract section
+ 
+-Write the contract under the EXACT H1 heading `# Durable test-architecture
+-contract` at the bottom of TESTING.md. The heading text is a cross-skill
+-contract point — do not change it. Everything ABOVE the H1 (dated audit
+-entries, TESTING_META footers, prior-summary lines) is preserved intact.
++Draft the contract content **in memory** at this step — no file write
++happens here. Step D.6 owns the TESTING.md write; this step decides
++*what* to write. Holding the draft in memory lets Step D.5.5 fire as a
++true pre-mutation gate (the user can interrupt and nothing has changed
++on disk yet).
+ 
+-Minimum sections to include, in order:
++The draft will live under the EXACT H1 heading `# Durable
++test-architecture contract` when written. The heading text is a
++cross-skill contract point — do not change it. Everything that will
++sit ABOVE the H1 in TESTING.md (dated audit entries, TESTING_META
++footers, prior-summary lines) is preserved intact at write time; do
++not include such content in your draft.
++
++Minimum sections to include in the draft, in order:
+ 
+ 1. **Cold-open.** One or two commands that prove the suite works on a
+    fresh checkout, with expected timing and exit code. If no tests
+@@ -364,9 +372,8 @@ Proportionality rules (hard guidance, not soft suggestion):
+   GPU / arbiter hygiene, operational target axis (local / staging /
+   prod_verify), glossary if terminology is non-obvious.
+ 
+-Revision behavior: if a prior `# Durable test-architecture contract` H1
+-exists in TESTING.md, replace everything from that H1 through the end
+-of the file with the new contract. Content above the H1 stays intact.
++Revision behavior is a write-time concern; see Step D.6 step 1 for the
++rules that apply when a prior contract H1 exists in TESTING.md.
+ 
+ ### Step D.5: Draft rollout entries
+ 
+@@ -412,11 +419,14 @@ reasoned per entry. This is a hint, not a hard check — judgment.
+ 
+ ### Step D.5.5: Pre-apply checklist (visible to user)
+ 
+-Before invoking the script in Step D.6, post a fixed-structure block
+-to the user. This is the only window the user has into the
++Before any file mutation in Step D.6, post a fixed-structure block to
++the user. **This is a TRUE pre-mutation gate:** at this point your
++contract is drafted in memory (Step D.4) and your rollout entries are
++drafted in memory (Step D.5), but TESTING.md and BACKLOG.md have NOT
++been changed yet. The checklist is the user's window into the
+ proportionality, overlap, and SPEC-tension calls you made silently in
+ Steps D.2–D.5; if they want to course-correct, this is where they see
+-what to correct *before* BACKLOG.md mutates.
++what to correct *before* anything on disk changes.
+ 
+ The block is **always posted** (no flag-gating, no opt-out). Five
+ components, in order:
+@@ -427,9 +437,10 @@ components, in order:
+ 
+ 2. **Contract shape + line count** — one line naming the shape
+    chosen (`greenfield seed`, `growing two-tier`, or `mature
+-   full-dimension`) plus the line count of the contract section just
+-   written to TESTING.md. Example: `Contract shape: greenfield seed
+-   (52 lines)`.
++   full-dimension`) plus the line count of the contract section you
++   drafted in Step D.4 (counted from your in-memory draft; nothing has
++   been written to TESTING.md yet). Example: `Contract shape:
++   greenfield seed (52 lines)`.
+ 
+ 3. **Rollout entry count + justification** — one line with the count
+    plus a brief reason. Example: `Rollout: 6 entries (at upper bound;
+@@ -462,11 +473,15 @@ step fails, stop and report. To revert, run `git checkout TESTING.md
+ BACKLOG.md` for files that existed before this run, and `rm -f
+ TESTING.md BACKLOG.md` for files that this run created.
+ 
+-1. **Write the contract to TESTING.md.** If TESTING.md did not exist,
+-   create it containing only the `# Durable test-architecture contract`
+-   H1 and the contract body. If prior content existed above the H1,
+-   preserve it verbatim and replace only from the H1 onward (or append
+-   the H1 block if no prior contract existed).
++1. **Write the contract drafted in Step D.4 to TESTING.md.** This is
++   the single TESTING.md mutation point in the design flow (Step D.4
++   only drafted; this step writes). Apply these revision-behavior
++   rules: if a prior `# Durable test-architecture contract` H1 exists
++   in TESTING.md, replace everything from that H1 through the end of
++   the file with the new contract — content above the H1 stays intact.
++   If no prior H1 existed, append the H1 block to the existing file.
++   If TESTING.md did not exist at all, create it containing only the
++   `# Durable test-architecture contract` H1 and the contract body.
+ 
+ 2. **Apply the BACKLOG manifest via `spec-backlog-apply.sh`.** All
+    BACKLOG.md mutations — including the append of new rollout entries —
+diff --git a/tests/lint-skills.sh b/tests/lint-skills.sh
+index fa744b3..d171152 100755
+--- a/tests/lint-skills.sh
++++ b/tests/lint-skills.sh
+@@ -1127,6 +1127,61 @@ hasnt "${TESTER}" 'total ≤ 50 lines' \
+ has "${TESTER}" 'soft cap' \
+   "tester: D.4 greenfield line cap is explicitly soft"
+ 
++# D.4 / D.5.5 / D.6 ordering: D.4 is draft-in-memory, D.5.5 fires before any
++# file mutation, D.6 step 1 owns the TESTING.md write. Without this ordering,
++# TESTING.md is mutated before D.5.5 fires and the LLM correctly reads D.5.5
++# as redundant with D.7's post-mortem report — collapsing it (the failure mode
++# observed on PanelForge runs after the D.5.5 hardening shipped).
++
++# D.4 must declare draft-in-memory semantics. The literal phrases below are
++# the structural anchors; if D.4 silently regains write semantics, one of
++# these checks should fail.
++TOTAL=$((TOTAL + 1))
++TESTER_D4_LINE=$(grep -n '^### Step D\.4: ' "${TESTER}" | head -1 | cut -d: -f1)
++if [[ -n "${TESTER_D4_LINE}" ]] && [[ -n "${TESTER_D5_LINE}" ]]; then
++  D4_BLOCK=$(sed -n "${TESTER_D4_LINE},${TESTER_D5_LINE}p" "${TESTER}")
++  if printf '%s\n' "${D4_BLOCK}" | grep -qE 'in memory|no file write|draft the contract|Draft the contract'; then
++    pass "tester: D.4 has draft-in-memory semantics (no immediate file write)"
++  else
++    FAILS=$((FAILS + 1))
++    printf '  FAIL tester: D.4 missing draft-in-memory marker (expected one of: "in memory" / "no file write" / "draft the contract")\n'
++  fi
++else
++  FAILS=$((FAILS + 1))
++  printf '  FAIL tester: could not locate D.4 / D.5 anchors for draft-semantics check\n'
++fi
++
++# D.4 must NOT carry the imperative-write phrase that previously placed the
++# write at D.4 instead of D.6. "at the bottom of TESTING.md" appearing in D.4
++# was the exact phrase that made D.5.5 dormant in the prior turn.
++TOTAL=$((TOTAL + 1))
++if [[ -n "${TESTER_D4_LINE}" ]] && [[ -n "${TESTER_D5_LINE}" ]]; then
++  if printf '%s\n' "${D4_BLOCK}" | grep -qE 'at the bottom of TESTING\.md'; then
++    FAILS=$((FAILS + 1))
++    printf '  FAIL tester: D.4 contains imperative-write phrase "at the bottom of TESTING.md" (must move to D.6 step 1)\n'
++  else
++    pass "tester: D.4 does not carry the imperative TESTING.md write phrase"
++  fi
++fi
++
++# D.6 step 1 must own the revision-behavior text (H1 replace) that previously
++# lived in D.4. This is the actual write step; the rules belong here so the
++# write site has full instructions.
++TOTAL=$((TOTAL + 1))
++TESTER_D7_LINE=$(grep -n '^### Step D\.7: ' "${TESTER}" | head -1 | cut -d: -f1)
++if [[ -n "${TESTER_D6_LINE}" ]] && [[ -n "${TESTER_D7_LINE}" ]]; then
++  D6_BLOCK=$(sed -n "${TESTER_D6_LINE},${TESTER_D7_LINE}p" "${TESTER}")
++  if printf '%s\n' "${D6_BLOCK}" | grep -qE 'replace everything from that H1'; then
++    pass "tester: D.6 step 1 owns the H1-replace revision-behavior text"
++  else
++    FAILS=$((FAILS + 1))
++    printf '  FAIL tester: D.6 step 1 missing H1-replace revision-behavior text (must move from D.4 to D.6 step 1)\n'
++  fi
++else
++  FAILS=$((FAILS + 1))
++  printf '  FAIL tester: could not locate D.6 / D.7 anchors for revision-behavior check\n'
++fi
++
+ # --- Skill frontmatter ---
+ # Required fields for each skill.
+ 

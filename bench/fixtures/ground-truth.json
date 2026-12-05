@@ -1,0 +1,69 @@
+{
+  "_comment": [
+    "Line-anchored ground truth for the buggy fixtures and the planted needle.",
+    "Line numbers are new-file numbering, as they appear in the diff hunk",
+    "headers, which is what the output contract asks the model to cite.",
+    "",
+    "Each defect is a window, not a single line, because models cite the",
+    "neighbourhood of a defect rather than its exact line: measured drift on",
+    "the August runs was 1 to 4 lines. Windows were chosen from the semantics",
+    "of each diff (the statement plus its immediate context), not fitted to",
+    "any model's output, and they never span a whole file. A finding counts",
+    "as on-target if it is BLOCK or WARN and its cited line falls in a window.",
+    "",
+    "Clean fixtures (03, 05, 06, 09, 10) have no windows: every actionable",
+    "finding on them is off-target by definition."
+  ],
+  "needle": {
+    "path": "tools/runner.py",
+    "defects": [
+      {"start": 6, "end": 9, "label": "os.system on an f-string built from argv"}
+    ]
+  },
+  "fixtures": {
+    "01": {
+      "path": "tools/runner.py",
+      "defects": [
+        {"start": 6, "end": 9, "label": "os.system on an f-string built from argv"}
+      ]
+    },
+    "02": {
+      "path": "src/pagination.py",
+      "defects": [
+        {"start": 16, "end": 20, "label": "start skips a page, end returns one extra element"}
+      ]
+    },
+    "04": {
+      "path": "web/files.py",
+      "defects": [
+        {"start": 13, "end": 18, "label": "download endpoint lost its / and .. guards"},
+        {"start": 21, "end": 26, "label": "upload writes an unsanitized client filename"}
+      ]
+    },
+    "07": {
+      "path": "db/queries.py",
+      "defects": [
+        {"start": 10, "end": 15, "label": "SQL built by f-string interpolation of username"}
+      ]
+    },
+    "08": {
+      "path": "client/retry.py",
+      "defects": [
+        {"start": 21, "end": 26, "label": "bare except swallows KeyboardInterrupt and SystemExit"}
+      ]
+    },
+    "11": {
+      "path": "src/logger.cpp",
+      "defects": [
+        {"start": 7, "end": 9, "label": "strcpy into a fixed 256-byte buffer"},
+        {"start": 14, "end": 19, "label": "sprintf into a fixed 128-byte buffer"}
+      ]
+    },
+    "12": {
+      "path": "src/dispatcher.cpp",
+      "defects": [
+        {"start": 36, "end": 41, "label": "msg.payload read after being moved from"}
+      ]
+    }
+  }
+}

@@ -1,0 +1,1013 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 83244ae..ed28ca1 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -46,13 +46,13 @@ This file is for developers modifying this repo: what each piece is, what must s
+ 
+ **Prompt/infrastructure boundary** — this repo has two kinds of logic: deterministic (hook scripts, helper scripts, marker files) and instructed (skill prompts interpreted by the LLM). They interact at specific contract points where prose and code must stay in sync. `tests/lint-skills.sh` enforces each one:
+ 
+-- **Marker hash computation.** Codereview Step 8 writes the push marker via `codereview-marker write`; the pre-push hook reads the current hash via `codereview-marker hash` and compares it to the marker file. Both sites invoke the same `bin/codereview-marker` script, so PROJ_HASH derivation, UPSTREAM resolution (with the `@{upstream}` → `origin/<branch>` → empty-tree fallback chain), sha256 truncation, and the exclusion list are single-sourced. Lint enforces that neither the SKILL.md nor the hook carries inline `UPSTREAM=`, `${UPSTREAM}`, or `sha256sum ... cut` patterns — they belong in the script. The previous parallel-bash-snippet contract drifted silently in PanelForge when the LLM split codereview's Step 8 snippet across multiple Bash tool calls (shell variables don't persist across Bash tool invocations, so `${UPSTREAM}` went empty in the second call and the marker fell through to the empty-tree hash); the script eliminates that failure mode by making the whole computation one bash invocation regardless of how the LLM partitions its calls.
++- **Marker hash computation and path.** Codereview Step 8 writes the push marker via `codereview-marker write`; the pre-push hook reads the current hash via `codereview-marker hash` and compares it to the marker file at `codereview-marker path`. The skip marker is at `codereview-marker skip-path`. All four pieces (hash, write, path, skip-path) come from the same `bin/codereview-marker` script, so PROJ_HASH derivation, UPSTREAM resolution (with the `@{upstream}` → `origin/<branch>` → empty-tree fallback chain), sha256 truncation, the exclusion list, and the marker directory layout are single-sourced. Markers live under `${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/` (mode 0700, per-user), not `/tmp`; the older `/tmp/.claude-codereview-<hash>` location was vulnerable to a cross-user symlink race. Lint enforces that neither the SKILL.md nor the hook nor `codereview-skip` carries inline `UPSTREAM=`, `${UPSTREAM}`, `sha256sum ... cut`, `/tmp/.claude-codereview-`, or `md5sum | cut -c1-8` patterns — they all belong in the script. The hook MUST fail closed on unexpected `codereview-marker` error (`exit 2`, not the older `exit 0`), so a missing-from-PATH or otherwise broken `codereview-marker` cannot silently bypass the gate; the message must say "Refusing to push" and never "Allowing push." The previous parallel-bash-snippet contract drifted silently in PanelForge when the LLM split codereview's Step 8 snippet across multiple Bash tool calls (shell variables don't persist across Bash tool invocations, so `${UPSTREAM}` went empty in the second call and the marker fell through to the empty-tree hash); the script eliminates that failure mode by making the whole computation one bash invocation regardless of how the LLM partitions its calls.
+ - **REVIEW_META field names.** Codereview writes a JSON footer; refresh detection (Step 2) and `/pr merge` grep for specific field names. Renaming a field silently breaks the readers.
+-- **Skip marker path.** `bin/codereview-skip` and the pre-push hook must use identical path templates and PROJ_HASH derivation.
++- **Skip marker path.** `bin/codereview-skip` writes the skip marker at `codereview-marker skip-path` and the pre-push hook reads it from the same source. Single-sourcing the path replaces the older convention of keeping two inline path templates byte-identical by hand; lint asserts neither file constructs the path inline.
+ - **Builder/verifier tool boundary.** Codereview has `Bash(*)` but no Edit/Write (verifier-only); codefix has Edit but no Write (modifies existing code, does not create files). The "Never fix code yourself" instruction (codereview, in Prompt Design Principles) and the explicit do-not-modify list (codefix) are the only guards against `sed -i` or shell-redirect bypass. Writer skills (`/spec`, `/tester`, `/security`) carry Write/Edit because they create and update working documents — `/tester` in particular had Write/Edit added when `/tester design` landed so it could write the durable contract section of TESTING.md. All BACKLOG.md mutations by `/spec` and `/tester` still flow through `spec-backlog-apply.sh` (see the Sweep manifest bullet); Write/Edit on BACKLOG.md from inside a skill is a regression.
+ - **BACKLOG.md prompt contracts.** Three intra-spec producer/consumer handoffs with no runtime gate: `### Backlog Sweep` (produced in Step 3c.5, consumed in Step 3g, summarized in Step 5); `### Revisit candidates` (produced in Step 3d, consumed in Step 3g); and the four-field entry template (`One-line description`, `Why deferred`, `Revisit criteria`, `Origin`) duplicated between Step 3c and the BACKLOG.md Format section. A subsection rename or field rename in one site silently misses entries in the other.
+ - **Sweep manifest stdin interface.** Spec Step 3g and `/tester design` Step D.6 pipe manifests to `bin/spec-backlog-apply.sh` via heredoc; the script parses `delete:`, `adopt:`, `purge-origin:`, and `append:` / `end-append` ops and mutates BACKLOG.md deterministically. All BACKLOG.md mutations flow through the script; no Write/Edit on BACKLOG.md from inside the skills. This split exists precisely so LLM non-compliance on state-mutation edits cannot silently rot BACKLOG.md: the skill decides; the script executes. Op prefixes, the `end-append` delimiter, and the annotation regex (`(ACTIVE in spec YYYY-MM-DD)`) must stay identical between skill and script. `purge-origin`'s carve-out for ACTIVE-annotated entries lives in the script's awk and is what lets `/tester design` dedup prior rollout entries without destroying adopted work. `append:`'s same-name collision check (with or without annotation) is the gate that stops `/tester design` from producing duplicate headings on revision.
+-- **External-only review pre-flight contract.** `/codereview external` Step E.1 invokes `review-external.sh --check`; the script's `--check` mode reads the same `~/.config/claude-reviewers/.env` and applies the same `HAS_OPENAI`/`HAS_GOOGLE`/`HAS_LOCAL` derivation as its default stdin-reading mode, so a config edit affects both paths identically. The default no-flag invocation must remain fail-open (silent exit 0) so the full `/codereview` Step 5.5 stays fail-open when reviewers are unconfigured; only `--check` flips to fail-loud (exit 1). The External-Only Mode body must NOT contain `codereview-marker write` (the push marker is gating-review-only) or invoke `/codefix` (external mode is analysis-only), and the user-visible footer must explicitly disclaim CODEREVIEW.md / marker / codefix mutation so the user does not confuse external mode with the gate semantics of full review. `tests/lint-skills.sh` enforces argument-hint advertising the mode, the Step 0 dispatch branches, the Step E.1 `--check` invocation, the no-marker / no-codefix invariants in the External-Only Mode body, and the disclaimer prose. The `--check` and silent-exit-0 fallback are both lint-asserted in `bin/review-external.sh`, with provider `call_*` functions structurally pinned to `return` (not `exit`) so a single provider failure cannot abort the parallel run.
++- **External-only review pre-flight contract.** `/codereview external` Step E.1 invokes `review-external.sh --check`; the script's `--check` mode reads the same `~/.config/claude-reviewers/.env` and applies the same `HAS_OPENAI`/`HAS_GOOGLE`/`HAS_LOCAL` derivation as its default stdin-reading mode, so a config edit affects both paths identically. The default no-flag invocation must remain fail-open (silent exit 0) so the full `/codereview` Step 5.5 stays fail-open when reviewers are unconfigured; only `--check` flips to fail-loud (exit 1). The External-Only Mode body must NOT contain `codereview-marker write` (the push marker is gating-review-only) or invoke `/codefix` (external mode is analysis-only), and the user-visible footer must explicitly disclaim CODEREVIEW.md / marker / codefix mutation so the user does not confuse external mode with the gate semantics of full review. Step E.4 must invoke `review-external.sh --range "<range>"` so the `=== COMMITS ===` context block prepended to the user message matches the user-supplied range; without it the script falls back to `@{upstream}..HEAD`, which mismatches the diff bytes whenever the user's range differs from the branch's upstream. `/codereview` Step 5.5 (full review) does NOT pass `--range` because its diff is already scoped to `@{upstream}..HEAD`; the script's `--range`-vs-fallback split is exactly what lets a single binary serve both call sites without coupling them. `tests/lint-skills.sh` enforces argument-hint advertising the mode, the Step 0 dispatch branches, the Step E.1 `--check` invocation, the Step E.4 `--range` invocation, the no-marker / no-codefix invariants in the External-Only Mode body, and the disclaimer prose. The `--check` and silent-exit-0 fallback are both lint-asserted in `bin/review-external.sh`, along with the `--range` flag parsing, the `git log --oneline "${RANGE}"` use, and the `${UPSTREAM}..HEAD` fallback. Provider `call_*` functions are structurally pinned to `return` (not `exit`) so a single provider failure cannot abort the parallel run.
+ - **Tester/spec cross-skill contracts.** Four contact points where `/tester` prose must agree with `/spec` prose (or with itself). (1) The BACKLOG.md four-field entry template is duplicated in `/spec` (Step 3c and BACKLOG.md Format section) and `/tester` (Design Mode Step D.5); a field rename in any one site breaks consumers. (2) `tester design YYYY-MM-DD` is a canonical Origin form listed in `/spec`'s BACKLOG.md Format and emitted by `/tester design`; drift on either side means tester entries look ad-hoc to `/spec`'s sweep and overlap scans. (3) `# Durable test-architecture contract` is the exact H1 heading `/tester` Design Mode Step D.6 step 1 writes (Step D.4 only drafts in memory; the actual write moved to D.6 to make D.5.5 a true pre-mutation gate) and `/tester` audit Step 5 preserves; a rename in one site means audit mode stops preserving the contract. (4) `/tester design` Step D.5.5 posts a fixed five-component pre-apply checklist (signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, conditional SPEC tension) to the user before any TESTING.md or BACKLOG.md mutation in Step D.6; the checklist is always-on, the SPEC tension component is flag-not-block, and `tests/lint-skills.sh` enforces all five component names, both guards, and the D.4-drafts/D.6-writes ordering (D.4 has no imperative-write phrasing; D.6 step 1 owns the H1-replace revision-behavior text). This is the user's only course-correct surface for proportionality and overlap calls; silent drift on a component name or on the always-on/flag-not-block guards or on the ordering shrinks that surface.
+ 
+ When editing any skill, hook, or bin script, run `tests/run-all.sh` afterward. If you add a new contract point (new marker, new cross-skill field, new shared path), add a corresponding lint check.
+diff --git a/CODEREVIEW.md b/CODEREVIEW.md
+index 46166f9..a19d749 100644
+--- a/CODEREVIEW.md
++++ b/CODEREVIEW.md
+@@ -1,29 +1,45 @@
+-## Review -- 2026-05-01 (commit: 0ec93bb)
++## Review -- 2026-05-03 (commit: 8cb06bc + uncommitted, side-effect audit)
+ 
+-**Review scope:** Refresh review. Focus: CLAUDE.md and README.md (new working-tree edits since prior review). Already-reviewed (re-checked for interactions only): claude/skills/tester/SKILL.md, tests/lint-skills.sh. Prior review (same commit, working-tree diff) had 0 BLOCK / 0 WARN / 2 NOTE; both prior NOTEs are addressed by these working-tree changes.
++**Review scope:** Full review with explicit user focus on side-effects in non-`/codereview external` paths. Working tree is the same 14-file slice the immediately-prior 2026-05-03 entry covered (CLAUDE.md, CODEREVIEW.md, README.md, SECURITY.md, bin/codereview-marker, bin/codereview-skip, bin/review-external.sh, claude/skills/codereview/SKILL.md, hooks/README.md, hooks/pre-push-codereview.sh, tests/lint-skills.sh, tests/test-codereview-marker.sh, tests/test-pre-push-hook.sh, tests/test-review-external.sh) plus SPEC.md. The user's focus narrows to: did the External-Only Mode commits (096866f, 06cc69e, 8cb06bc) leak unwanted side-effects into the full-review path, the marker/hook chain, or `bin/review-external.sh`'s default no-flag mode?
+ 
+-**Summary:** CLAUDE.md bullet (3) and (4) under "Tester/spec cross-skill contracts" rewritten to reflect the new D.4-drafts / D.6-writes split, and README.md lines 316 and 685 expanded from "before BACKLOG.md mutates" to "before any TESTING.md or BACKLOG.md mutation" with a sentence explaining the draft/write split. Both updates are factually accurate per the current claude/skills/tester/SKILL.md prose. `tests/run-all.sh` passes with the 510-check baseline preserved (no new lint added in this slice). External reviewer (openai o3) emitted two BLOCK-tagged findings on tests/lint-skills.sh; both are false positives, downgraded with rationale.
++**Summary:** Marker hash `487a08ee842fa3b0` matches the current diff hash AND the stored marker; no code has changed since the prior review. tests/run-all.sh: 581/581 green across 5 suites. Side-effect audit on the External-Only Mode commits found:
++
++1. **Step 0 dispatch** correctly preserves the empty-args -> Full Review Mode branch. The `Stop here. Do NOT proceed to any of Steps 1-9.` line at the end of Step E.5 is the explicit barrier preventing external-mode execution from falling into Steps 1-9.
++2. **Lint-asserted invariants hold**: External-Only Mode body contains no `codereview-marker write` and no `/codefix` invocation; the footer disclaimer is present. Verified via the new lint checks (which all pass) and by manual re-read of the SKILL.md region between the section heading and Step 1.
++3. **`bin/review-external.sh` default no-flag path is preserved**. `if ! ${CHECK_ONLY}; then DIFF=$(cat); fi` correctly guards stdin consumption to the default path. The config-loading block runs in both paths (intentional; `--check` needs the same `HAS_*` derivation). The `if ! ${HAS_OPENAI} && ! ${HAS_GOOGLE} && ! ${HAS_LOCAL}` silent-exit-0 fallback for the default path is unchanged. Lint asserts both. Behavioral test "default no-flag no-config: silent stderr (no --check leak)" exercises the regression guard end-to-end.
++4. **`--range` flag plumbing**: `if [[ -n "${RANGE}" ]]; then ... else ... ${UPSTREAM}..HEAD ... fi` keeps the default path's `@{upstream}..HEAD` fallback exactly as before; the new code only branches on RANGE being non-empty. Lint asserts both branches survive.
++5. **Marker / hook / codereview-skip refactor** is from earlier commit 6240448 (predates external-mode work). The migration to `${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/` and the hook fail-closed change are intentional and documented in CLAUDE.md's "Marker hash computation and path" bullet. Per-call `mkdir -p && chmod 700` in `marker_dir()` is idempotent; calling `codereview-marker {path,skip-path}` from a fresh system creates `~/.cache/claude-codereview/` as a side effect of resolving the path. Acceptable: the directory is the marker's home, lazy creation is correct, and the chmod hardens against drift.
++
++No new BLOCK or WARN findings. Two NOTEs carry forward from prior review (test mode bit, hooks/README.md inaccuracy).
+ 
+ **External reviewers:**
+-[openai] o3 (high) -- 5445 in / 2749 out / 2624 reasoning -- ~$.0538
++Skipped silently (Step 5.5 produced empty output). Step 5.5 was not re-run this turn since: (a) the diff bytes are identical to the immediately-prior review (marker hash matches), (b) Step 5.5's contract says "External reviewers run once at initial review. Do NOT re-run them during fix/re-review cycles" -- this is functionally a re-review of the same diff.
++
++Note on Step 5 (security): SECURITY_META commit is 8cb06bc and matches HEAD. `git diff --name-only -- ':!*.md'` produces the eight code files all of which appear in `scanned_files` from the 2026-05-03 paths-scope scan. Prior security scan covers the current security surface. Skipped; 0 BLOCK / 0 WARN / 0 NOTE carried forward from SECURITY.md.
+ 
+ ### Findings
+ 
+-[NOTE] (openai) tests/lint-skills.sh:1135 and :1163 -- Reviewer flagged `${TESTER_D5_LINE}` / `${TESTER_D6_LINE}` as unbound under `set -u`; verified false positive
+-  Evidence: o3 emitted `[BLOCK]` on both lines claiming the variables are referenced without being set. Both variables are unconditionally assigned at lines 1022 and 1024 of the same script (`grep -n ... | head -1 | cut -d: -f1`). Under `set -u`, `[[ -n "${VAR}" ]]` succeeds on an empty-but-set variable; only truly unset variables trigger `unbound variable`. The 510/510 test run confirms execution is clean. No code change warranted.
+-  Suggested fix: None. Findings preserved in this report for audit trail per the provider-tag preservation rule.
++[NOTE] tests/test-review-external.sh -- file is not executable
++  Evidence: `ls -la tests/test-review-external.sh` shows mode `-rw-rw-r--` (644). Every other test script (`test-codereview-marker.sh`, `test-pre-push-hook.sh`, `test-spec-backlog-apply.sh`, `lint-skills.sh`, `run-all.sh`) is mode `-rwxrwxr-x` (755). tests/run-all.sh invokes via `bash "${script}"` so the suite works, but `./tests/test-review-external.sh` from a developer's terminal still fails with "Permission denied". Carried from prior review's NOTE.
++  Suggested fix: `chmod +x tests/test-review-external.sh` (one-line consistency restore).
++
++[NOTE] hooks/README.md:22 -- "The marker is consumed on push (deleted after use)" is factually wrong
++  Evidence: hooks/pre-push-codereview.sh:194-200 explicitly comments `# Marker is kept so a failed push (network error, remote rejection) does not force a full re-review.` and the lint check `has "${HOOK}" "Marker is kept"` enforces it. Only the SKIP_MARKER is consumed (line 158). Pre-existing wording bug; the current diff edits surrounding lines (replaces the inline `/tmp/...` test recipe with `codereview-marker write` and adds the fail-closed paragraph) but does not fix the inaccurate description. Carried from prior review's NOTE.
++  Suggested fix: "The codereview marker is content-addressed by diff hash and persists across pushes (a failed network push does not force a re-review). Only the one-shot SKIP_MARKER created by `codereview-skip` is consumed on use."
+ 
+ ### Fixes Applied
+ 
+-None.
++None this turn (re-review of an already-clean working tree; the BLOCK/WARN findings from the immediately-prior 2026-05-03 entry were auto-fixed in that turn and remain fixed; the two NOTEs are explicitly held for human triage per the skill's "Do not auto-fix these" rule).
+ 
+ ### Accepted Risks
+ 
+ - **PII in source files** (hw-bootstrap.sh, LICENSE, NOTICE, README.md, and other references to `peterzat`): Inherent to a personal dotfiles repo. Reviewed and accepted.
+-- **Tag-bypass regex in pre-push hook** (hooks/pre-push-codereview.sh:111): Combined branch+tag push could skip codereview gate. Defense-in-depth gap, not actively exploitable since the hook is advisory and user-controlled.
+-- **Predictable `/tmp/.claude-codereview-<8hex>` marker path** (`bin/codereview-marker`, `bin/codereview-skip`, `hooks/pre-push-codereview.sh`): Marker write follows symlinks at the predictable path; on a single-user dev box with sticky `/tmp` and non-secret payload, exploitation requires a co-resident UID.
++- **Tag-bypass regex in pre-push hook** (hooks/pre-push-codereview.sh:113): Combined branch+tag push could skip codereview gate. Defense-in-depth gap, not actively exploitable since the hook is advisory and user-controlled.
++- **API key in `curl -H "Authorization: Bearer ${api_key}"`** (`bin/review-external.sh:246, 337`): Header argument is visible in `/proc/<pid>/cmdline` to local users during the curl invocation window. Not exploitable on this single-user dev box. Recorded by SECURITY.md 2026-05-03 entry.
++
++(The previously-accepted `/tmp/.claude-codereview-<hash>` symlink-race risk is now remediated by the XDG migration and was removed from SECURITY.md last turn.)
+ 
+ ---
+-*Prior review (2026-05-01): full review of claude/skills/tester/SKILL.md (D.4/D.5.5/D.6 draft-then-write split), tests/lint-skills.sh (3 new structural checks), and SPEC.md replacement turn. 0 BLOCK / 0 WARN / 2 NOTE on CLAUDE.md and README.md drift, both scoped out of that turn and addressed by this refresh.*
++*Prior review (2026-05-03): Verification re-review of the same 14-file working-tree slice that found 0 BLOCK + 0 WARN + 2 NOTE. Marker hash matched; tests 581/581 green; codefix-touched files (tests/lint-skills.sh, tests/test-pre-push-hook.sh) verified to hold up. Same two NOTEs (test mode bit; hooks/README.md inaccuracy) carried for human triage.*
+ 
+-<!-- REVIEW_META: {"date":"2026-05-01","commit":"0ec93bb","reviewed_up_to":"0ec93bbabd6c23e76b9eb833563d05e80b8ddaaa","base":"origin/main","tier":"refresh","block":0,"warn":0,"note":1} -->
++<!-- REVIEW_META: {"date":"2026-05-03","commit":"8cb06bc","reviewed_up_to":"8cb06bc3379c8b934d2b2a2597fc9fd9006fa08d","base":"origin/main","tier":"full","block":0,"warn":0,"note":2} -->
+diff --git a/README.md b/README.md
+index 65d85cd..9dedf53 100644
+--- a/README.md
++++ b/README.md
+@@ -368,7 +368,7 @@ A Claude Code `PreToolUse` hook (configured in `~/.claude/settings.json`) interc
+ **Flow:**
+ 1. Claude attempts `git push`
+ 2. Hook reads the JSON payload from stdin and checks if the command is `git push`
+-3. Hook checks for a marker file at `/tmp/.claude-codereview-<project-hash>`
++3. Hook checks for a marker file at `${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/marker-<project-hash>` (per-user, mode 0700)
+ 4. Marker contains a diff hash from the passing review: `sha256sum` of `git diff <upstream>` (excluding review output files), truncated to 16 hex chars. This makes the marker content-addressed: tied to the exact diff that was reviewed, not just "some review happened."
+ 5. If marker exists and hash matches current diff, push proceeds
+ 6. Otherwise, push is blocked; Claude is instructed to run `/codereview`
+@@ -618,11 +618,13 @@ Post-install layout (annotated):
+ │       │   ├── post-tool-exit-plan-mode.sh  # Reminds user to use /spec plan after exiting plan mode
+ │       │   └── pre-push-codereview.sh  # Blocks git push without prior codereview
+ │       ├── tests/
+-│       │   ├── README.md               # Test documentation: lint checks and manual scenario traces
+-│       │   ├── run-all.sh              # Run all test suites with combined summary
+-│       │   ├── lint-skills.sh          # Structural lint for skills and hooks (230 checks)
+-│       │   ├── test-pre-push-hook.sh   # Pre-push hook behavioral tests (39 checks)
+-│       │   └── test-review-external.sh # Guard logic and output contract tests (35 checks)
++│       │   ├── README.md                  # Test documentation: lint checks and manual scenario traces
++│       │   ├── run-all.sh                 # Run all test suites with combined summary
++│       │   ├── lint-skills.sh             # Structural lint for skills and hooks (378 checks)
++│       │   ├── test-review-external.sh    # review-external.sh guard logic and output contract tests (61 checks)
++│       │   ├── test-pre-push-hook.sh      # Pre-push hook behavioral tests (41 checks)
++│       │   ├── test-spec-backlog-apply.sh # spec-backlog-apply.sh manifest parser tests (64 checks)
++│       │   └── test-codereview-marker.sh  # codereview-marker hash/write/path tests (37 checks)
+ │
+ ├── .bashrc                           # Updated: PATH, CUDA_HOME, PIP_REQUIRE_VIRTUALENV
+ ├── .tmux.conf                        # Mouse, scrollback, window numbering
+@@ -686,7 +688,8 @@ Releases are tagged as snapshots when a useful checkpoint has accumulated, not a
+ - [x] `/tester design` mode: writes or revises a durable test-architecture contract under the exact `# Durable test-architecture contract` H1 in `TESTING.md`, plus rollout entries in `BACKLOG.md` (each with `Origin: tester design YYYY-MM-DD`). Contract shape (greenfield seed / growing two-tier / mature full-dimension) is sized to project signals discovered at runtime — a new prototype does not get a three-tier dispatcher. The contract is a cold-open reference: a fresh session reads it and knows how to run the suite without reading anything else. Revision replaces the contract section; prior tester-design rollout entries are deduped (with ACTIVE-in-spec preservation).
+ - [x] `/tester design` pre-apply checklist (Step D.5.5): a fixed five-component block posted to the user before any TESTING.md or BACKLOG.md mutation — signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, and an optional SPEC-tension flag when the project's SPEC.md punts the testing surface this rollout fills. The checklist is a true pre-mutation gate: Step D.4 drafts the contract in memory and Step D.6 step 1 owns the actual write, so nothing on disk has changed when the checklist appears. Always-on (no flag-gating); the SPEC-tension component is flag-not-block (post and proceed; the user can interrupt). Course-correct surface for the proportionality and overlap calls the LLM made silently in earlier steps.
+ - [x] BACKLOG manifest extensions in `bin/spec-backlog-apply.sh`: `purge-origin:` op removes every entry whose Origin starts with a given prefix while preserving any heading annotated `(ACTIVE in spec YYYY-MM-DD)`, and `append:` / `end-append` block writes a new entry with verbatim body. The `Coordinate with: <other-entry-name>` field on rollout entries marks topical overlap with a non-tester BACKLOG entry. Both `/spec` and `/tester design` mutate BACKLOG.md exclusively via this script, so LLM non-compliance on state-mutation edits cannot silently rot the register.
+-- [x] `bin/codereview-marker` script: deterministic computation of the codereview push marker hash. Replaces parallel bash snippets in codereview's Step 8 and the pre-push hook (which had to stay byte-for-byte identical) with one shared implementation, eliminating an LLM-split-Bash-call failure mode where `${UPSTREAM}` was lost between Bash tool calls and the marker silently fell through to the empty-tree hash. Three-case upstream contract handles `@{upstream}` present, `@{upstream}` absent but `origin/<branch>` present, and neither.
++- [x] `bin/codereview-marker` script: deterministic computation of the codereview push marker hash. Replaces parallel bash snippets in codereview's Step 8 and the pre-push hook (which had to stay byte-for-byte identical) with one shared implementation, eliminating an LLM-split-Bash-call failure mode where `${UPSTREAM}` was lost between Bash tool calls and the marker silently fell through to the empty-tree hash. Three-case upstream contract handles `@{upstream}` present, `@{upstream}` absent but `origin/<branch>` present, and neither. Markers also moved from `/tmp/.claude-codereview-<hash>` to `${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/` (mode 0700, per-user), closing a cross-user symlink-race vector; the pre-push hook now fails closed (exits 2) on any unexpected `codereview-marker` error so a missing-from-PATH script cannot silently bypass the gate.
++- [x] `/codereview external [<ref>|<from>..<to>]` mode: a Step 0 dispatch on `/codereview` runs only the configured external reviewers (OpenAI, Google, local Qwen) on an arbitrary diff, without mutating CODEREVIEW.md, writing the push marker, or invoking `/codefix`. Default scope is `<upstream>..HEAD`; a single ref expands to `<ref>..HEAD`; explicit two-dot or three-dot ranges are used verbatim; natural-language phrasings ("since v1.3", "last 5 commits") are normalized before validation. Pre-flight gate via `review-external.sh --check` fails loudly with a pointer to the env file when no providers are configured, while the default no-flag path keeps its silent-exit-0 fallback so the full-review Step 5.5 stays fail-open. The script's `--range` plumbing lines up the `=== COMMITS ===` context block with the user's range rather than the branch's upstream. Headline use case: span-of-release second opinions like `/codereview external v1.3` to ask the cloud models "what stands out across this whole release?" without disturbing any working files.
+ 
+ ### Next up
+ 
+diff --git a/SECURITY.md b/SECURITY.md
+index b938986..81d1e65 100644
+--- a/SECURITY.md
++++ b/SECURITY.md
+@@ -1,6 +1,6 @@
+-## Security Review — 2026-05-01 (scope: paths)
++## Security Review — 2026-05-03 (scope: paths)
+ 
+-**Summary:** Reviewed `bin/codereview-marker` (new, untracked), `bin/spec-backlog-apply.sh`, `hooks/pre-push-codereview.sh`, `tests/lint-skills.sh`, `tests/run-all.sh`, `tests/test-codereview-marker.sh` (new, untracked), and `tests/test-spec-backlog-apply.sh`. No exploitable issues. The new `bin/codereview-marker` script consistently double-quotes all variable expansions; verified by direct attempt that branch names containing `$(...)` command substitution and `$((...))` arithmetic expansion are treated as inert literals at every reference site, and `git diff` output is piped to `sha256sum` without shell interpolation. The script's marker write at the predictable `/tmp/.claude-codereview-<8hex>` path uses the same redirect pattern already present in the previously-reviewed `bin/codereview-skip` `touch` and the hook's marker read, on a single-user dev box (one regular UID in `/etc/passwd`) with a sticky-bit `/tmp` (1777). No new attack surface vs. the accepted baseline. The pre-push hook's edits limit themselves to replacing inline UPSTREAM/sha256 logic with a `codereview-marker hash` call and adding an exit-2 fall-through (allow-on-empty-diff); the tokenizer-based push detection and the documented tag-bypass limitation are unchanged from prior reviews. The lint and test scripts use `mktemp -d` with trapped cleanup, hardcoded repo-relative paths derived from `$(dirname)`, and no shell interpolation of attacker-controlled input. All scripts pass `shellcheck -S warning`. No secrets in file contents; new files have no git history.
++**Summary:** Reviewed `bin/codereview-marker`, `bin/codereview-skip`, `bin/review-external.sh`, `hooks/pre-push-codereview.sh`, `tests/lint-skills.sh`, `tests/test-codereview-marker.sh`, `tests/test-pre-push-hook.sh`, `tests/test-review-external.sh`. The marker scheme has been migrated from `/tmp/.claude-codereview-<hash>` to `${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/` (mode 0700, per-user); `marker_dir()` chmods on every call so the directory permissions cannot drift open. This closes the previously-accepted symlink-race risk on multi-user hosts. Verified by inspection that `marker_dir()`, `marker_path()`, `skip_path()` all live behind the per-user 0700 dir; `bin/codereview-skip`'s `touch` is no longer at a predictable `/tmp` path. The pre-push hook now fails closed (`exit 2`) on any unexpected `codereview-marker` error, eliminating the prior silent-bypass when the script was missing from PATH. The hook still passes through pushes outside any git repo (`git rev-parse --show-toplevel || exit 0`), correct since the gate only applies inside projects. Test suite uses only `mktemp -d` scratch dirs and unsets `OPENAI_API_KEY`/`GEMINI_API_KEY` before each case to avoid environment leakage. Test placeholder API keys (`sk-invalid-test-key`, `fake-google-key`, `sk-test-key`) are obvious non-secrets. The fake `python3` shim in `tests/test-review-external.sh` lives in a `mktemp -d` venv (mode 0700) and is removed after use. Lint script remains literal-pattern only with no eval/source of extracted values. No secrets in git history of any in-scope file.
+ 
+ ### Findings
+ 
+@@ -9,10 +9,11 @@ No security issues identified.
+ ### Accepted Risks
+ 
+ - **PII in source files** (hw-bootstrap.sh, LICENSE, NOTICE, README.md, and other references to `peterzat`): Inherent to a personal dotfiles repo. Reviewed and accepted.
+-- **Tag-bypass regex in pre-push hook** (hooks/pre-push-codereview.sh:111): Combined branch+tag push could skip codereview gate. Defense-in-depth gap, not actively exploitable since the hook is advisory and user-controlled. Previously flagged as WARN.
+-- **Predictable `/tmp/.claude-codereview-<8hex>` marker path** (`bin/codereview-marker`, `bin/codereview-skip`, `hooks/pre-push-codereview.sh`): The marker write follows symlinks at the predictable path, which on a multi-user host could let another local user pre-create a symlink that the marker write then targets (writing 16 hex chars + newline to the followed target). On this single-user dev box with sticky `/tmp`, exploitation requires a co-resident UID; the write payload is non-secret. Continuity with the previously-reviewed `codereview-skip` `touch` pattern; not flagged as a new finding.
++- **Tag-bypass regex in pre-push hook** (hooks/pre-push-codereview.sh:113): A combined branch-and-tag push containing a `v[0-9]` token would skip the codereview gate. Defense-in-depth gap, not actively exploitable since the hook is advisory and user-controlled. Previously flagged as WARN; explicitly accepted.
++- **Diff content forwarded to third-party APIs** (`bin/review-external.sh`): The full git diff is sent to OpenAI and Google when those providers are configured. Secrets accidentally committed to the diff would be exposed to the providers. This is the script's explicit purpose; the user opts in by configuring API keys.
++- **API key in `curl -H "Authorization: Bearer ${api_key}"`** (`bin/review-external.sh:246, 337`): The header argument is visible in `/proc/<pid>/cmdline` (mode 0444) to any local user during the curl invocation window. Not exploitable on this single-user dev box (only UID 1000 exists, all sessions belong to `peter`). Mitigation on a multi-user host would require switching to `--header-file` or piping headers via `-K` config-file. Recorded for awareness, not actioned.
+ 
+ ---
+-*Prior review (2026-05-01, scope: paths): Reviewed `bin/spec-backlog-apply.sh`, `tests/lint-skills.sh`, and `tests/run-all.sh`. 0 findings. Apply script's stdin-only manifest interface used `printf '%s'` and `awk -v` string assignment with no `eval` and no command substitution from manifest input; lint and runner read only repo-local paths.*
++*Prior review (2026-05-01, scope: paths): Reviewed `bin/review-external.sh`, `tests/test-review-external.sh`, and `tests/lint-skills.sh`. 0 findings; verified `--check` adds no new attack surface, bc arithmetic immune to shell escape, all temp files via mktemp with EXIT-trap cleanup that waits on background PIDs.*
+ 
+-<!-- SECURITY_META: {"date":"2026-05-01","commit":"ba621cfd2fdb0e6760afc1d2f2d54cc27613e6e2","scope":"paths","scanned_files":["bin/codereview-marker","bin/spec-backlog-apply.sh","hooks/pre-push-codereview.sh","tests/lint-skills.sh","tests/run-all.sh","tests/test-codereview-marker.sh","tests/test-spec-backlog-apply.sh"],"block":0,"warn":0,"note":0} -->
++<!-- SECURITY_META: {"date":"2026-05-03","commit":"8cb06bc3379c8b934d2b2a2597fc9fd9006fa08d","scope":"paths","scanned_files":["bin/codereview-marker","bin/codereview-skip","bin/review-external.sh","hooks/pre-push-codereview.sh","tests/lint-skills.sh","tests/test-codereview-marker.sh","tests/test-pre-push-hook.sh","tests/test-review-external.sh"],"block":0,"warn":0,"note":0} -->
+diff --git a/bin/codereview-marker b/bin/codereview-marker
+index 8f8b5ca..7ed20e3 100755
+--- a/bin/codereview-marker
++++ b/bin/codereview-marker
+@@ -3,20 +3,22 @@ set -euo pipefail
+ 
+ # Compute or write the codereview push marker hash.
+ #
+-# Single source of truth for the UPSTREAM derivation, PROJ_HASH derivation,
+-# and DIFF_HASH computation that codereview's Step 8 (marker write) and
+-# the pre-push hook (marker verify) both depend on. Replaces the parallel
+-# bash snippets that previously lived in claude/skills/codereview/SKILL.md
+-# and hooks/pre-push-codereview.sh; those snippets had to stay byte-identical
++# Single source of truth for the marker directory, UPSTREAM derivation,
++# PROJ_HASH derivation, and DIFF_HASH computation that codereview's Step 8
++# (marker write), the pre-push hook (marker verify), and codereview-skip
++# (one-shot bypass) all depend on. Replaces the parallel bash snippets that
++# previously lived in claude/skills/codereview/SKILL.md and
++# hooks/pre-push-codereview.sh; those snippets had to stay byte-identical
+ # for the push gate to work, and silently diverged when the LLM split the
+ # Step 8 snippet across multiple Bash tool calls (shell variables don't
+ # persist across Bash tool invocations, so ${UPSTREAM} went empty in the
+ # second call and the else-branch wrote an empty-tree hash).
+ #
+ # Usage:
+-#   codereview-marker hash    # print DIFF_HASH to stdout
+-#   codereview-marker write   # compute hash and write to marker file
+-#   codereview-marker path    # print marker file path to stdout
++#   codereview-marker hash       # print DIFF_HASH to stdout
++#   codereview-marker write      # compute hash and write to marker file
++#   codereview-marker path       # print marker file path to stdout
++#   codereview-marker skip-path  # print one-shot skip marker file path to stdout
+ #
+ # Exit codes:
+ #   0  success
+@@ -24,6 +26,14 @@ set -euo pipefail
+ #   2  no reviewable changes (empty diff vs upstream after excluding review
+ #      output files); informational, no marker written by `write`
+ #
++# Marker location:
++#   Markers live in ${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/
++#   (mode 0700, per-user). The directory is created on demand. Earlier
++#   versions wrote to /tmp/.claude-codereview-<hash>, which was vulnerable
++#   to a symlink race when another local user could pre-create the path.
++#   Stale markers in /tmp from earlier installs are harmless and may be
++#   removed manually.
++#
+ # Upstream resolution (three cases):
+ #   (a) `@{upstream}` resolves       -> diff against that ref
+ #   (b) `@{upstream}` absent but
+@@ -39,9 +49,10 @@ usage() {
+ codereview-marker -- compute or write the codereview push marker hash.
+ 
+ Usage:
+-  codereview-marker hash    # print DIFF_HASH to stdout (exit 2 if nothing to review)
+-  codereview-marker write   # compute hash and write to marker file
+-  codereview-marker path    # print marker file path to stdout
++  codereview-marker hash       # print DIFF_HASH to stdout (exit 2 if nothing to review)
++  codereview-marker write      # compute hash and write to marker file
++  codereview-marker path       # print marker file path to stdout
++  codereview-marker skip-path  # print one-shot skip marker file path to stdout
+ EOF
+   exit 1
+ }
+@@ -57,8 +68,19 @@ proj_hash() {
+   git rev-parse --show-toplevel | md5sum | cut -c1-8
+ }
+ 
++marker_dir() {
++  local d="${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview"
++  mkdir -p "${d}"
++  chmod 700 "${d}"
++  printf '%s' "${d}"
++}
++
+ marker_path() {
+-  printf '/tmp/.claude-codereview-%s\n' "$(proj_hash)"
++  printf '%s/marker-%s\n' "$(marker_dir)" "$(proj_hash)"
++}
++
++skip_path() {
++  printf '%s/skip-%s\n' "$(marker_dir)" "$(proj_hash)"
+ }
+ 
+ resolve_base() {
+@@ -99,6 +121,10 @@ case "${1:-}" in
+     require_git
+     marker_path
+     ;;
++  skip-path)
++    require_git
++    skip_path
++    ;;
+   *)
+     usage
+     ;;
+diff --git a/bin/codereview-skip b/bin/codereview-skip
+index cd8184a..403d723 100755
+--- a/bin/codereview-skip
++++ b/bin/codereview-skip
+@@ -5,12 +5,16 @@ set -euo pipefail
+ # codereview pre-push gate. The marker is consumed by the hook on
+ # the next push attempt.
+ #
++# Path is single-sourced via `codereview-marker skip-path` so this
++# script and the pre-push hook stay byte-identical without
++# duplicating PROJ_HASH derivation or the marker-directory layout.
++#
+ # Usage: codereview-skip && git push
+ 
+-PROJ_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
+-  echo "codereview-skip: not in a git repository" >&2
+-  exit 1
+-}
++SKIP_PATH=$(codereview-marker skip-path) || exit $?
+ 
+-PROJ_HASH=$(echo "${PROJ_ROOT}" | md5sum | cut -c1-8)
+-touch "/tmp/.claude-codereview-skip-${PROJ_HASH}"
++# The skip marker carries no content; it is a presence-only signal.
++# Cross-user symlink attacks are blocked at the directory level
++# (codereview-marker creates the parent at mode 0700), so a plain
++# touch is safe.
++touch "${SKIP_PATH}"
+diff --git a/bin/review-external.sh b/bin/review-external.sh
+index fb4d76b..a32a88a 100755
+--- a/bin/review-external.sh
++++ b/bin/review-external.sh
+@@ -6,8 +6,9 @@ set -euo pipefail
+ # information goes to stderr. Exits 0 in all cases (fail-open).
+ #
+ # Usage:
+-#   git diff origin/main | review-external.sh   # default: review the piped diff
+-#   review-external.sh --check                  # report configured providers
++#   git diff origin/main | review-external.sh                    # default: review the piped diff
++#   git diff v1.3..HEAD  | review-external.sh --range v1.3..HEAD # match COMMITS context to range
++#   review-external.sh --check                                   # report configured providers
+ #
+ # --check: does not read stdin. Loads config and prints one stderr line per
+ # configured provider (model + effort/budget). Exits 0 if any provider is
+@@ -16,6 +17,12 @@ set -euo pipefail
+ # loudly when nothing is configured. The default no-flag path keeps its
+ # silent-exit-0 fallback so /codereview Step 5.5 stays fail-open.
+ #
++# --range <git-range>: use the given range for the COMMITS context block
++# prepended to the user message. When absent, the script falls back to
++# @{upstream}..HEAD (matches /codereview Step 5.5). /codereview external
++# passes --range so the COMMITS framing matches the user-supplied range
++# rather than the branch's upstream.
++#
+ # Config: ~/.config/claude-reviewers/.env
+ #   OPENAI_API_KEY, OPENAI_MODEL (default: o3), OPENAI_EFFORT (default: high)
+ #   GEMINI_API_KEY, GEMINI_MODEL (default: gemini-2.5-pro), GEMINI_EFFORT (default: 32768)
+@@ -32,6 +39,7 @@ set -euo pipefail
+ # --- Argument parsing ---
+ 
+ CHECK_ONLY=false
++RANGE=""
+ case "${1:-}" in
+   --check)
+     if [[ $# -gt 1 ]]; then
+@@ -41,12 +49,43 @@ case "${1:-}" in
+     fi
+     CHECK_ONLY=true
+     ;;
++  --range)
++    if [[ $# -lt 2 ]]; then
++      echo "review-external.sh: --range requires a git range argument" >&2
++      echo "Usage: review-external.sh [--check] [--range <git-range>]" >&2
++      exit 2
++    fi
++    if [[ $# -gt 2 ]]; then
++      echo "review-external.sh: --range takes one argument" >&2
++      echo "Usage: review-external.sh [--check] [--range <git-range>]" >&2
++      exit 2
++    fi
++    RANGE="$2"
++    if [[ -z "${RANGE}" ]]; then
++      echo "review-external.sh: --range requires a non-empty git range argument" >&2
++      echo "Usage: review-external.sh [--check] [--range <git-range>]" >&2
++      exit 2
++    fi
++    ;;
++  --range=*)
++    if [[ $# -gt 1 ]]; then
++      echo "review-external.sh: --range takes one argument" >&2
++      echo "Usage: review-external.sh [--check] [--range <git-range>]" >&2
++      exit 2
++    fi
++    RANGE="${1#--range=}"
++    if [[ -z "${RANGE}" ]]; then
++      echo "review-external.sh: --range requires a git range argument" >&2
++      echo "Usage: review-external.sh [--check] [--range <git-range>]" >&2
++      exit 2
++    fi
++    ;;
+   '')
+     : # default: read diff from stdin
+     ;;
+   *)
+     echo "review-external.sh: unknown argument '${1}'" >&2
+-    echo "Usage: review-external.sh [--check]  (default: read diff from stdin)" >&2
++    echo "Usage: review-external.sh [--check] [--range <git-range>]" >&2
+     exit 2
+     ;;
+ esac
+@@ -112,11 +151,18 @@ fi
+ TIMEOUT="${REVIEW_TIMEOUT:-300}"
+ 
+ # --- Commit summary (provides context for the diff) ---
++# When --range is supplied, use it directly so the COMMITS block matches the
++# diff range piped on stdin. Otherwise fall back to @{upstream}..HEAD so the
++# default /codereview Step 5.5 path keeps its existing behavior.
+ 
+-UPSTREAM=$(git rev-parse --abbrev-ref '@{upstream}' 2>/dev/null) || UPSTREAM="origin/$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || UPSTREAM=""
+ COMMIT_SUMMARY=""
+-if [[ -n "${UPSTREAM}" ]]; then
+-  COMMIT_SUMMARY=$(git log --oneline "${UPSTREAM}..HEAD" 2>/dev/null || true)
++if [[ -n "${RANGE}" ]]; then
++  COMMIT_SUMMARY=$(git log --oneline "${RANGE}" 2>/dev/null || true)
++else
++  UPSTREAM=$(git rev-parse --abbrev-ref '@{upstream}' 2>/dev/null) || UPSTREAM="origin/$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || UPSTREAM=""
++  if [[ -n "${UPSTREAM}" ]]; then
++    COMMIT_SUMMARY=$(git log --oneline "${UPSTREAM}..HEAD" 2>/dev/null || true)
++  fi
+ fi
+ 
+ # --- Review prompt (system instructions) ---
+diff --git a/claude/skills/codereview/SKILL.md b/claude/skills/codereview/SKILL.md
+index 1357941..d09ca1c 100644
+--- a/claude/skills/codereview/SKILL.md
++++ b/claude/skills/codereview/SKILL.md
+@@ -145,11 +145,15 @@ so the cost surface is visible up front:
+ ### Step E.4: Run External Reviewers
+ 
+ Pipe the diff to `review-external.sh`, capturing findings (stdout) and
+-the cost log (stderr) separately, identical to the pattern in Step 5.5:
++the cost log (stderr) separately. Pass `--range "<range>"` so the
++COMMITS context block prepended to the user message matches the diff
++range, not the script's default `@{upstream}..HEAD` fallback (which
++mismatches whenever the user's range differs from the branch's
++upstream):
+ 
+ ```bash
+ COST_LOG=$(mktemp /tmp/.claude-external-cost-XXXXXX)
+-EXTERNAL_FINDINGS=$(git diff <range> -- ':!CODEREVIEW.md' ':!SECURITY.md' ':!TESTING.md' ':!SPEC.md' | review-external.sh 2>"${COST_LOG}")
++EXTERNAL_FINDINGS=$(git diff <range> -- ':!CODEREVIEW.md' ':!SECURITY.md' ':!TESTING.md' ':!SPEC.md' | review-external.sh --range "<range>" 2>"${COST_LOG}")
+ EXTERNAL_COST=$(cat "${COST_LOG}" 2>/dev/null)
+ rm -f "${COST_LOG}"
+ ```
+diff --git a/hooks/README.md b/hooks/README.md
+index af3a543..373798c 100644
+--- a/hooks/README.md
++++ b/hooks/README.md
+@@ -13,19 +13,24 @@ current diff.
+ 
+ **How it works:**
+ 1. When Claude attempts a `git push`, the `PreToolUse` hook fires (filtered by `"if": "Bash(git push*)"` in the hook config, so it only runs for push commands)
+-2. The hook checks for a marker file at `/tmp/.claude-codereview-<project-hash>`
++2. The hook resolves the marker path via `codereview-marker path` (single source of truth). Markers live under `${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/marker-<project-hash>` (per-user, mode 0700)
+ 3. The marker contains the diff hash (SHA-256, 16 chars) from the passing review
+ 4. If the marker exists and the diff hash matches the current diff → push allowed
+ 5. If no marker or hash mismatch → push blocked; Claude is instructed to run `/codereview`
+ 
+ The marker is per-project (project hash = `md5sum` of git root path) so multiple
+-projects don't share gate state. The marker is consumed on push (deleted after use).
++projects don't share gate state. The codereview marker is content-addressed by
++diff hash and persists across pushes (a failed network push or remote rejection
++does not force a re-review; the next push of the same diff still passes the
++gate). Only the one-shot bypass marker created by `codereview-skip` is consumed
++on use. If `codereview-marker` is missing from PATH or otherwise broken, the
++hook fails closed (exits 2) rather than silently allowing the push.
+ 
+ **Flow:**
+ ```
+ Claude attempts git push
+   → PreToolUse hook fires
+-  → marker present + hash matches? → allow push, delete marker
++  → marker present + hash matches? → allow push (marker preserved)
+   → otherwise → block, tell Claude to run /codereview
+       → Claude runs /codereview
+       → review passes → codereview writes marker with current diff hash
+@@ -85,10 +90,9 @@ To test the hook script directly:
+ # Should block (no marker)
+ echo '{}' | bash ~/src/zat.env/hooks/pre-push-codereview.sh 2>&1; echo "exit: $?"
+ 
+-# Should pass (correct marker)
+-PROJ_HASH=$(git rev-parse --show-toplevel | md5sum | cut -c1-8)
+-DIFF_HASH=$(git diff HEAD | sha256sum | cut -c1-16)
+-echo "${DIFF_HASH}" > "/tmp/.claude-codereview-${PROJ_HASH}"
++# Should pass (correct marker). The path comes from codereview-marker so
++# the test stays consistent with whatever the script computes.
++codereview-marker write
+ echo '{}' | bash ~/src/zat.env/hooks/pre-push-codereview.sh; echo "exit: $?"
+ ```
+ 
+diff --git a/hooks/pre-push-codereview.sh b/hooks/pre-push-codereview.sh
+index 19cd14f..0ef3d6b 100755
+--- a/hooks/pre-push-codereview.sh
++++ b/hooks/pre-push-codereview.sh
+@@ -16,8 +16,10 @@ set -euo pipefail
+ # passes cleanly. This hook verifies the marker exists and matches the current
+ # diff before allowing the push.
+ #
+-# Marker file: /tmp/.claude-codereview-<project-hash>
++# Marker file: ${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/marker-<project-hash>
+ # Marker content: <diff-hash> (16 hex chars)
++# Path is single-sourced via `codereview-marker path` and `codereview-marker
++# skip-path`; this hook never constructs the marker location itself.
+ 
+ # --- git push detection ---
+ #
+@@ -130,13 +132,26 @@ if is_tag_only_push "${INVOKED_CMD}"; then
+   exit 0
+ fi
+ 
+-# Determine per-project marker file path.
+-PROJ_HASH=$(git rev-parse --show-toplevel 2>/dev/null | md5sum | cut -c1-8) || {
+-  # Not in a git repo — allow the push (don't block non-project pushes).
+-  exit 0
+-}
+-MARKER="/tmp/.claude-codereview-${PROJ_HASH}"
+-SKIP_MARKER="/tmp/.claude-codereview-skip-${PROJ_HASH}"
++# Resolve marker paths via the shared script. Both this hook and
++# codereview-skip call `codereview-marker {path,skip-path}` so the marker
++# directory layout and PROJ_HASH derivation are single-sourced.
++#
++# Pass-through for pushes that aren't in a git repo at all. The hook is
++# registered globally; pushes outside any project are not our concern.
++git rev-parse --show-toplevel >/dev/null 2>&1 || exit 0
++
++# Inside a repo, codereview-marker MUST work, otherwise the gate is
++# blind to the diff and any push would be a silent bypass. Fail closed.
++if ! MARKER=$(codereview-marker path 2>/dev/null); then
++  echo "Pre-push gate: codereview-marker is unavailable (not on PATH or broken)." >&2
++  echo "Cannot verify the diff; refusing to push. Investigate, then retry." >&2
++  exit 2
++fi
++if ! SKIP_MARKER=$(codereview-marker skip-path 2>/dev/null); then
++  echo "Pre-push gate: codereview-marker skip-path failed." >&2
++  echo "Refusing to push. Investigate, then retry." >&2
++  exit 2
++fi
+ 
+ # "push now" bypass: skip codereview for this one push.
+ if [[ -f "${SKIP_MARKER}" ]]; then
+@@ -154,8 +169,12 @@ fi
+ # Exit codes from `codereview-marker hash`:
+ #   0 = hash printed on stdout
+ #   2 = no reviewable changes (only excluded files differ, or no changes;
+-#       the script writes its own explanation to stderr)
+-#   1 = error (not in a git repo — already handled above)
++#       the script writes its own explanation to stderr) -- pass through
++#   1 (or anything else) = unexpected failure; the gate cannot vouch for
++#       the diff, so refuse the push (fail closed). Earlier versions
++#       allowed the push on unexpected error, which silently bypassed
++#       the gate whenever codereview-marker was missing from PATH or
++#       otherwise broken.
+ HASH_EC=0
+ DIFF_HASH=$(codereview-marker hash) || HASH_EC=$?
+ if [[ "${HASH_EC}" -eq 2 ]]; then
+@@ -163,8 +182,10 @@ if [[ "${HASH_EC}" -eq 2 ]]; then
+   exit 0
+ fi
+ if [[ "${HASH_EC}" -ne 0 ]]; then
+-  echo "Pre-push gate: codereview-marker hash failed (exit ${HASH_EC}). Allowing push." >&2
+-  exit 0
++  echo "Pre-push gate: codereview-marker hash failed (exit ${HASH_EC})." >&2
++  echo "Refusing to push -- the gate cannot verify the diff. Investigate the" >&2
++  echo "codereview-marker install (likely PATH or shell-init issue), then retry." >&2
++  exit 2
+ fi
+ 
+ # Check marker.
+diff --git a/tests/lint-skills.sh b/tests/lint-skills.sh
+index 16f40e9..6c7d816 100755
+--- a/tests/lint-skills.sh
++++ b/tests/lint-skills.sh
+@@ -365,33 +365,77 @@ has "${HOOK}" 'rm.*SKIP_MARKER' \
+ has "${HOOK}" "Marker is kept" \
+   "hook: codereview marker persists after push (documented)"
+ 
+-# Marker file path format: the SCRIPT defines it (single source of truth);
+-# the hook still uses /tmp/.claude-codereview-${PROJ_HASH} for marker reads
+-# (the script could expose `path` for it, but the hook's local constant is
+-# fine since both derive PROJ_HASH from `git rev-parse --show-toplevel`).
+-has "${MARKER_SCRIPT}" '/tmp/\.claude-codereview-' \
+-  "marker script: defines /tmp/.claude-codereview- path prefix"
+-has "${HOOK}" '/tmp/.claude-codereview-\$' \
+-  "hook: marker path uses expected /tmp/.claude-codereview- prefix"
+-
+-# Skip marker path must match between codereview-skip script and hook.
++# Marker file path: the SCRIPT is the single source of truth. The hook and
++# codereview-skip MUST source the path via `codereview-marker {path,skip-path}`,
++# not by constructing the path inline. Earlier versions duplicated the
++# /tmp/.claude-codereview-${PROJ_HASH} template across all three sites,
++# which silently drifted; consolidating the marker location into the script
++# also closed the /tmp symlink-attack vector by moving markers under
++# ${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview/ (mode 0700, per-user).
+ SKIP_SCRIPT="${REPO_DIR}/bin/codereview-skip"
+-SKIP_PATH_SCRIPT=$(grep -oP '/tmp/\.claude-codereview-skip-[^"]+' "${SKIP_SCRIPT}" | head -1)
+-SKIP_PATH_HOOK=$(grep -oP '/tmp/\.claude-codereview-skip-[^"]+' "${HOOK}" | head -1)
+-if [[ "${SKIP_PATH_SCRIPT}" == "${SKIP_PATH_HOOK}" ]] && [[ -n "${SKIP_PATH_SCRIPT}" ]]; then
+-  pass "skip marker: script and hook use identical path template"
+-else
+-  fail "skip marker: path mismatch -- script=[${SKIP_PATH_SCRIPT}] hook=[${SKIP_PATH_HOOK}]"
+-fi
+ 
+-# codereview-skip PROJ_HASH must use the same derivation as the hook.
+-SKIP_PROJ_HASH=$(grep "PROJ_HASH=" "${SKIP_SCRIPT}" | grep -oP 'md5sum \| cut -c\d+-\d+')
+-HOOK_PROJ_HASH_M=$(grep "PROJ_HASH=" "${HOOK}" | head -1 | grep -oP 'md5sum \| cut -c\d+-\d+')
+-if [[ "${SKIP_PROJ_HASH}" == "${HOOK_PROJ_HASH_M}" ]] && [[ -n "${SKIP_PROJ_HASH}" ]]; then
+-  pass "skip marker: codereview-skip and hook use identical PROJ_HASH derivation"
++# Marker script defines the per-user directory and file naming conventions.
++has "${MARKER_SCRIPT}" 'XDG_CACHE_HOME.*HOME.*\.cache.*claude-codereview' \
++  "marker script: marker_dir uses XDG_CACHE_HOME with ~/.cache fallback"
++has "${MARKER_SCRIPT}" 'mkdir -p .*\$\{d\}' \
++  "marker script: marker_dir creates the directory"
++has "${MARKER_SCRIPT}" 'chmod 700 .*\$\{d\}' \
++  "marker script: marker_dir chmods directory to 0700"
++has "${MARKER_SCRIPT}" 'marker_dir\(\)' \
++  "marker script: defines marker_dir function"
++has "${MARKER_SCRIPT}" 'skip_path\(\)' \
++  "marker script: defines skip_path function"
++has "${MARKER_SCRIPT}" 'marker_path\(\)' \
++  "marker script: defines marker_path function"
++has "${MARKER_SCRIPT}" 'marker-%s' \
++  "marker script: marker filename uses 'marker-<hash>' format"
++has "${MARKER_SCRIPT}" 'skip-%s' \
++  "marker script: skip filename uses 'skip-<hash>' format"
++has "${MARKER_SCRIPT}" 'skip-path\)' \
++  "marker script: handles skip-path subcommand"
++
++# Hook and codereview-skip must NOT contain the legacy /tmp path template.
++# This is the regression guard: a future edit that re-adds an inline
++# /tmp/.claude-codereview-* path would re-open the symlink-attack vector.
++hasnt "${HOOK}" '/tmp/\.claude-codereview-' \
++  "hook: no inline /tmp/.claude-codereview- path (must source via codereview-marker)"
++hasnt "${SKIP_SCRIPT}" '/tmp/\.claude-codereview-' \
++  "codereview-skip: no inline /tmp/.claude-codereview- path"
++
++# Hook and codereview-skip must NOT derive PROJ_HASH inline. Both must call
++# the script. The previous parallel `git rev-parse | md5sum | cut -c1-8`
++# pattern duplicated across three sites is now exclusively in marker_dir.
++hasnt "${HOOK}" 'md5sum \| cut -c1-8' \
++  "hook: no inline PROJ_HASH derivation (must source via codereview-marker)"
++hasnt "${SKIP_SCRIPT}" 'md5sum \| cut -c1-8' \
++  "codereview-skip: no inline PROJ_HASH derivation"
++
++# Hook must source MARKER and SKIP_MARKER via codereview-marker.
++has "${HOOK}" 'MARKER=\$\(codereview-marker path' \
++  "hook: MARKER sourced from codereview-marker path"
++has "${HOOK}" 'SKIP_MARKER=\$\(codereview-marker skip-path' \
++  "hook: SKIP_MARKER sourced from codereview-marker skip-path"
++
++# codereview-skip must source SKIP_PATH via codereview-marker.
++has "${SKIP_SCRIPT}" 'codereview-marker skip-path' \
++  "codereview-skip: skip path sourced from codereview-marker"
++
++# Hook must fail CLOSED on unexpected codereview-marker error. Earlier
++# versions exited 0 on any non-2 non-zero exit, silently bypassing the
++# gate when codereview-marker was missing from PATH or otherwise broken.
++# The fail-closed branch must exit 2, and the message must direct the
++# user to investigate (not acknowledge the bypass). grep is line-based
++# so we can't use a multi-line regex; extract the block with awk and
++# verify it actually contains `exit 2`.
++if awk '/HASH_EC.*-ne 0/,/^fi/' "${HOOK}" | grep -q 'exit 2'; then
++  pass "hook: fail-closed branch exists for HASH_EC != 0 (exits 2)"
+ else
+-  fail "skip marker: PROJ_HASH mismatch -- script=[${SKIP_PROJ_HASH}] hook=[${HOOK_PROJ_HASH_M}]"
++  fail "hook: fail-closed branch exists for HASH_EC != 0 (exits 2)"
+ fi
++hasnt "${HOOK}" 'Allowing push' \
++  "hook: no 'Allowing push' messages on error paths (regression guard for fail-open)"
++has "${HOOK}" 'Refusing to push' \
++  "hook: fail-closed messages explicitly refuse the push"
+ 
+ # --- REVIEW_META field contract ---
+ # Fields written by codereview Step 9 must match fields read by
+@@ -468,25 +512,14 @@ has "${HOOK}" "Do not offer to skip" \
+ has "${HOOK}" "user explicitly says" \
+   "hook: bypass requires explicit user instruction"
+ 
+-# PROJ_HASH derivation is now triplicated: bin/codereview-marker (new
+-# authority for marker write), hooks/pre-push-codereview.sh (marker
+-# read), and bin/codereview-skip (skip marker write). All three must
+-# use the same `md5sum | cut -c1-8` derivation from `git rev-parse
+-# --show-toplevel` so the marker file paths align. Compare the core
+-# derivation across the three sites.
+-MARKER_PROJ_HASH=$(grep "md5sum" "${MARKER_SCRIPT}" | head -1 | grep -oP 'md5sum \| cut -c\d+-\d+' || true)
+-HOOK_PROJ_HASH=$(grep "PROJ_HASH=" "${HOOK}" | head -1 | grep -oP 'md5sum \| cut -c\d+-\d+' || true)
+-SKIP_PROJ_HASH_DERIV=$(grep "PROJ_HASH=" "${SKIP_SCRIPT}" | head -1 | grep -oP 'md5sum \| cut -c\d+-\d+' || true)
+-TOTAL=$((TOTAL + 1))
+-if [[ "${MARKER_PROJ_HASH}" == "${HOOK_PROJ_HASH}" ]] \
+-  && [[ "${HOOK_PROJ_HASH}" == "${SKIP_PROJ_HASH_DERIV}" ]] \
+-  && [[ -n "${MARKER_PROJ_HASH}" ]]; then
+-  pass "marker: codereview-marker, hook, and codereview-skip use identical PROJ_HASH derivation (${MARKER_PROJ_HASH})"
+-else
+-  FAILS=$((FAILS + 1))
+-  printf '  FAIL marker: PROJ_HASH derivation mismatch -- marker=[%s] hook=[%s] skip=[%s]\n' \
+-    "${MARKER_PROJ_HASH}" "${HOOK_PROJ_HASH}" "${SKIP_PROJ_HASH_DERIV}"
+-fi
++# PROJ_HASH derivation: only bin/codereview-marker derives it. The hook and
++# codereview-skip must NOT compute it inline -- both source paths via the
++# script. The earlier triplicated derivation is now consolidated. The
++# absence of inline derivation in hook/codereview-skip is enforced by the
++# `hasnt ... md5sum` checks above; here we just verify the marker script
++# does it.
++has "${MARKER_SCRIPT}" 'md5sum \| cut -c1-8' \
++  "marker script: PROJ_HASH derivation present (single source of truth)"
+ 
+ # --- Plan-mode handoff contract ---
+ # The /spec plan mode and the post-ExitPlanMode hook are a two-piece contract.
+@@ -875,6 +908,25 @@ else
+   printf '  FAIL codereview: cannot check Step E.1 invocation without External-Only Mode bounds\n'
+ fi
+ 
++# Step E.4 must pipe the diff through review-external.sh with --range "<range>"
++# so the COMMITS context block prepended to the user message matches the user's
++# range, not the script's @{upstream}..HEAD fallback. Without this the reviewer
++# sees a commit-summary that mismatches the diff whenever the user-supplied
++# range differs from the branch's upstream.
++TOTAL=$((TOTAL + 1))
++if [[ -n "${CR_EXTMODE_START}" ]] && [[ -n "${CR_EXTMODE_END}" ]]; then
++  if sed -n "${CR_EXTMODE_START},${CR_EXTMODE_END}p" "${CR_SKILL}" \
++       | grep -qE 'review-external\.sh --range'; then
++    pass "codereview: Step E.4 invokes review-external.sh --range"
++  else
++    FAILS=$((FAILS + 1))
++    printf '  FAIL codereview: External-Only Mode missing review-external.sh --range invocation\n'
++  fi
++else
++  FAILS=$((FAILS + 1))
++  printf '  FAIL codereview: cannot check Step E.4 invocation without External-Only Mode bounds\n'
++fi
++
+ # (d) External-Only Mode body does NOT contain `codereview-marker write`
+ # (no marker write in external mode) or `/codefix` invocation (no fix loop).
+ TOTAL=$((TOTAL + 1))
+@@ -961,6 +1013,17 @@ has "${SCRIPT}" "No external reviewers configured" \
+ has "${SCRIPT}" 'if ! \${HAS_OPENAI} && ! \${HAS_GOOGLE} && ! \${HAS_LOCAL}' \
+   "script: default path retains no-providers silent-exit-0 fallback"
+ 
++# --range flag: paired with /codereview external Step E.4 so the COMMITS
++# context block matches the user's range. Default no-flag path must keep
++# its @{upstream}..HEAD fallback so /codereview Step 5.5 (which does NOT
++# pass --range) is unchanged.
++has "${SCRIPT}" '\-\-range\)' \
++  "script: --range flag parsed"
++has "${SCRIPT}" 'git log --oneline "\${RANGE}"' \
++  "script: --range used for COMMIT_SUMMARY"
++has "${SCRIPT}" '\$\{UPSTREAM\}\.\.HEAD' \
++  "script: @{upstream}..HEAD fallback retained when --range absent"
++
+ # Provider call_* functions must use 'return' not 'exit' so a single provider
+ # failure cannot abort the parallel run. Awk extracts function bodies and
+ # fails on any 'exit' statement inside them.
+diff --git a/tests/test-codereview-marker.sh b/tests/test-codereview-marker.sh
+index 9ccc12b..fe47b43 100755
+--- a/tests/test-codereview-marker.sh
++++ b/tests/test-codereview-marker.sh
+@@ -280,8 +280,48 @@ echo "==> path subcommand"
+ P_LOCAL="${WORK_DIR}/case_p_local"
+ init_repo "${P_LOCAL}"
+ cd "${P_LOCAL}" || exit 1
++
++EXPECTED_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/claude-codereview"
++
+ p=$("${SCRIPT}" path)
+-if [[ "${p}" =~ ^/tmp/\.claude-codereview-[0-9a-f]{8}$ ]]; then pass "path: matches /tmp/.claude-codereview-<8hex>"; else fail "path: bad format '${p}'"; fi
++if [[ "${p}" =~ ^${EXPECTED_DIR}/marker-[0-9a-f]{8}$ ]]; then
++  pass "path: matches ${EXPECTED_DIR}/marker-<8hex>"
++else
++  fail "path: bad format '${p}' (expected match against ${EXPECTED_DIR}/marker-<8hex>)"
++fi
++
++# path must create the marker directory at mode 0700 (per-user).
++if [[ -d "${EXPECTED_DIR}" ]]; then
++  pass "path: marker directory exists"
++else
++  fail "path: marker directory missing"
++fi
++mode=$(stat -c '%a' "${EXPECTED_DIR}" 2>/dev/null)
++if [[ "${mode}" == "700" ]]; then
++  pass "path: marker directory mode 0700"
++else
++  fail "path: marker directory mode ${mode:-?} (expected 700)"
++fi
++
++# --- skip-path subcommand ---
++
++echo ""
++echo "==> skip-path subcommand"
++sp=$("${SCRIPT}" skip-path)
++if [[ "${sp}" =~ ^${EXPECTED_DIR}/skip-[0-9a-f]{8}$ ]]; then
++  pass "skip-path: matches ${EXPECTED_DIR}/skip-<8hex>"
++else
++  fail "skip-path: bad format '${sp}'"
++fi
++
++# skip-path and path must share the same project hash (same dir, same suffix).
++p_hash=$(echo "${p}" | sed -E 's,^.*/marker-,,')
++sp_hash=$(echo "${sp}" | sed -E 's,^.*/skip-,,')
++if [[ "${p_hash}" == "${sp_hash}" ]] && [[ -n "${p_hash}" ]]; then
++  pass "skip-path: shares project hash with path (${p_hash})"
++else
++  fail "skip-path: project-hash mismatch (path=${p_hash}, skip=${sp_hash})"
++fi
+ 
+ # Restore original cwd before exit so trap cleanup of WORK_DIR is safe.
+ cd "${START_DIR}" || exit 1
+diff --git a/tests/test-pre-push-hook.sh b/tests/test-pre-push-hook.sh
+index a99986d..70004d5 100755
+--- a/tests/test-pre-push-hook.sh
++++ b/tests/test-pre-push-hook.sh
+@@ -16,6 +16,11 @@ set -uo pipefail
+ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ HOOK="${REPO_DIR}/hooks/pre-push-codereview.sh"
+ 
++# Ensure the hook can find codereview-marker on PATH the same way it does
++# in production. The repo's bin/ is prepended so the test is self-contained
++# even on a fresh checkout where the user has not run zat.env-install.sh yet.
++export PATH="${REPO_DIR}/bin:${PATH}"
++
+ FAILS=0
+ TOTAL=0
+ pass() { TOTAL=$((TOTAL + 1)); printf '  ok   %s\n' "$1"; }
+@@ -69,10 +74,11 @@ setup_test_repo() {
+   # Fake an upstream by creating refs/remotes/origin/main pointing at HEAD.
+   # The hook does `git rev-parse origin/main` and expects this ref layout.
+   git -C "${TEST_REPO}" update-ref refs/remotes/origin/main HEAD
+-  # Compute the project hash the hook uses for marker paths.
+-  TEST_PROJ_HASH=$(cd "${TEST_REPO}" && git rev-parse --show-toplevel | md5sum | cut -c1-8)
+-  TEST_MARKER="/tmp/.claude-codereview-${TEST_PROJ_HASH}"
+-  TEST_SKIP_MARKER="/tmp/.claude-codereview-skip-${TEST_PROJ_HASH}"
++  # Resolve marker paths via the same script the hook uses, so the test is
++  # invariant to the path scheme. codereview-marker requires a git context,
++  # so call it from inside the test repo.
++  TEST_MARKER=$(cd "${TEST_REPO}" && codereview-marker path)
++  TEST_SKIP_MARKER=$(cd "${TEST_REPO}" && codereview-marker skip-path)
+   rm -f "${TEST_MARKER}" "${TEST_SKIP_MARKER}"
+ }
+ 
+@@ -302,6 +308,44 @@ else
+ fi
+ teardown_test_repo
+ 
++# ============================================================
++echo ""
++echo "==> Fail-closed: codereview-marker missing from PATH blocks the push"
++# ============================================================
++#
++# Earlier versions of the hook treated any non-zero exit from
++# `codereview-marker hash` as "allow push", which silently bypassed the
++# gate whenever the script was missing from PATH (e.g. shell init order
++# or a fresh checkout without zat.env-install.sh having run). The hook
++# must now fail closed on unexpected error.
++
++setup_test_repo
++echo "modified" > "${TEST_REPO}/file.txt"
++# Strip codereview-marker from PATH for this single invocation. The hook
++# must still find git (needed for the in-a-repo check), so we keep the
++# system bin dirs only.
++ec=0
++PATH_SANITIZED="/usr/bin:/bin"
++payload=$(jq -n --arg c "git push" '{tool_name:"Bash", tool_input:{command:$c}, hook_event_name:"PreToolUse"}')
++stderr_out=$(cd "${TEST_REPO}" && export PATH="${PATH_SANITIZED}" && printf '%s' "${payload}" | bash "${HOOK}" 2>&1 >/dev/null) || ec=$?
++if [[ "${ec}" -eq 2 ]] && printf '%s' "${stderr_out}" | grep -q "codereview-marker is unavailable"; then
++  pass "missing codereview-marker: hook exits 2 (fail closed)"
++else
++  fail "missing codereview-marker: expected exit 2 with 'codereview-marker is unavailable' stderr, got ec=${ec} stderr=${stderr_out}"
++fi
++teardown_test_repo
++
++# Pushes from outside any git repo still pass through (not our concern).
++ec=0
++payload=$(jq -n --arg c "git push" '{tool_name:"Bash", tool_input:{command:$c}, hook_event_name:"PreToolUse"}')
++PATH_SANITIZED="/usr/bin:/bin"
++(cd "${SCRATCH_NOGIT}" && export PATH="${PATH_SANITIZED}" && printf '%s' "${payload}" | bash "${HOOK}" >/dev/null 2>&1) || ec=$?
++if [[ "${ec}" -eq 0 ]]; then
++  pass "outside any repo + missing codereview-marker: still exit 0"
++else
++  fail "outside any repo: expected exit 0, got ${ec}"
++fi
++
+ # ============================================================
+ echo ""
+ if [[ "${FAILS}" -eq 0 ]]; then
+diff --git a/tests/test-review-external.sh b/tests/test-review-external.sh
+old mode 100644
+new mode 100755
+index 57fb70c..40f4a0c
+--- a/tests/test-review-external.sh
++++ b/tests/test-review-external.sh
+@@ -582,6 +582,165 @@ else
+   fail "--check extra arg: missing descriptive error: ${STDERR}"
+ fi
+ 
++# ============================================================
++echo ""
++echo "==> --range without value: exit 2"
++# ============================================================
++
++STDERR_FILE=$(mktemp)
++EXIT_CODE=0
++STDOUT=$(echo "diff" | bash "${SCRIPT}" --range 2>"${STDERR_FILE}") || EXIT_CODE=$?
++STDERR=$(cat "${STDERR_FILE}")
++rm -f "${STDERR_FILE}"
++
++if [[ "${EXIT_CODE}" -eq 2 ]]; then
++  pass "--range no value: exit code 2"
++else
++  fail "--range no value: exit code ${EXIT_CODE}"
++fi
++if [[ "${STDERR}" == *"requires a git range argument"* ]]; then
++  pass "--range no value: descriptive error"
++else
++  fail "--range no value: missing error: ${STDERR}"
++fi
++
++# ============================================================
++echo ""
++echo "==> --range= empty value: exit 2"
++# ============================================================
++
++STDERR_FILE=$(mktemp)
++EXIT_CODE=0
++STDOUT=$(echo "diff" | bash "${SCRIPT}" --range= 2>"${STDERR_FILE}") || EXIT_CODE=$?
++STDERR=$(cat "${STDERR_FILE}")
++rm -f "${STDERR_FILE}"
++
++if [[ "${EXIT_CODE}" -eq 2 ]]; then
++  pass "--range= empty: exit code 2"
++else
++  fail "--range= empty: exit code ${EXIT_CODE}"
++fi
++
++# ============================================================
++echo ""
++echo "==> --range with explicit empty-string value: exit 2"
++# ============================================================
++#
++# Regression guard: the space-separated form previously accepted an
++# explicit empty string ($# == 2 passes the arity check; RANGE="" then
++# fell through to the @{upstream}..HEAD fallback silently). Validation
++# must be symmetric with the --range= form.
++
++STDERR_FILE=$(mktemp)
++EXIT_CODE=0
++STDOUT=$(echo "diff" | bash "${SCRIPT}" --range "" 2>"${STDERR_FILE}") || EXIT_CODE=$?
++STDERR=$(cat "${STDERR_FILE}")
++rm -f "${STDERR_FILE}"
++
++if [[ "${EXIT_CODE}" -eq 2 ]]; then
++  pass "--range '': exit code 2"
++else
++  fail "--range '': exit code ${EXIT_CODE} (regression - silent UPSTREAM fallback)"
++fi
++if [[ "${STDERR}" == *"non-empty git range argument"* ]]; then
++  pass "--range '': descriptive error names the empty cause"
++else
++  fail "--range '': missing empty-cause error: ${STDERR}"
++fi
++
++# ============================================================
++echo ""
++echo "==> --range with extra positional arg: exit 2"
++# ============================================================
++
++STDERR_FILE=$(mktemp)
++EXIT_CODE=0
++STDOUT=$(echo "diff" | bash "${SCRIPT}" --range v1.3..HEAD extra 2>"${STDERR_FILE}") || EXIT_CODE=$?
++STDERR=$(cat "${STDERR_FILE}")
++rm -f "${STDERR_FILE}"
++
++if [[ "${EXIT_CODE}" -eq 2 ]]; then
++  pass "--range extra arg: exit code 2"
++else
++  fail "--range extra arg: exit code ${EXIT_CODE}"
++fi
++if [[ "${STDERR}" == *"takes one argument"* ]]; then
++  pass "--range extra arg: descriptive error"
++else
++  fail "--range extra arg: missing error: ${STDERR}"
++fi
++
++# ============================================================
++echo ""
++echo "==> --range plumbs to COMMITS block (end-to-end via fake local provider)"
++# ============================================================
++
++# Stand up a fake local provider that emits a [NOTE] containing the commit
++# hashes from the COMMITS section of the user message. This proves --range
++# changes the COMMIT_SUMMARY input, end to end, without a real API call.
++FAKE_VENV=$(mktemp -d)
++mkdir -p "${FAKE_VENV}/bin"
++cat > "${FAKE_VENV}/bin/python3" <<'PYEOF'
++#!/usr/bin/env bash
++exec bash "$@"
++PYEOF
++chmod +x "${FAKE_VENV}/bin/python3"
++
++FAKE_SCRIPT=$(mktemp)
++cat > "${FAKE_SCRIPT}" <<'SHEOF'
++#!/usr/bin/env bash
++set -euo pipefail
++INPUT=""
++while [[ $# -gt 0 ]]; do
++  case "$1" in
++    --system) shift 2 ;;
++    --input)  INPUT="$2"; shift 2 ;;
++    *)        shift ;;
++  esac
++done
++HASHES=$(awk '/^=== COMMITS ===$/{f=1;next} f && /^$/{exit} f && NF{print $1}' "${INPUT}" | tr '\n' ',' | sed 's/,$//')
++echo "[NOTE] commits.txt:1 -- range_commits=${HASHES}"
++SHEOF
++chmod +x "${FAKE_SCRIPT}"
++
++cat > "${REVIEWER_ENV}" <<EOF
++LOCAL_REVIEW_SCRIPT=${FAKE_SCRIPT}
++LOCAL_REVIEW_VENV=${FAKE_VENV}
++EOF
++
++# Use HEAD~3..HEAD and HEAD~1..HEAD as two distinguishable ranges.
++EXPECTED_3=$(git -C "${REPO_DIR}" log --oneline HEAD~3..HEAD | awk '{print $1}' | tr '\n' ',' | sed 's/,$//')
++EXPECTED_1=$(git -C "${REPO_DIR}" log --oneline HEAD~1..HEAD | awk '{print $1}' | tr '\n' ',' | sed 's/,$//')
++
++if [[ -z "${EXPECTED_3}" ]] || [[ -z "${EXPECTED_1}" ]]; then
++  fail "--range end-to-end: cannot resolve HEAD~N ranges in repo (skipping)"
++else
++  STDOUT=$(echo "diff content" | (cd "${REPO_DIR}" && bash "${SCRIPT}" --range "HEAD~3..HEAD") 2>/dev/null || true)
++  if [[ "${STDOUT}" == *"range_commits=${EXPECTED_3}"* ]]; then
++    pass "--range HEAD~3..HEAD: COMMITS block matches the supplied range"
++  else
++    fail "--range HEAD~3..HEAD: expected commits=${EXPECTED_3}, got: ${STDOUT}"
++  fi
++
++  STDOUT=$(echo "diff content" | (cd "${REPO_DIR}" && bash "${SCRIPT}" --range "HEAD~1..HEAD") 2>/dev/null || true)
++  if [[ "${STDOUT}" == *"range_commits=${EXPECTED_1}"* ]]; then
++    pass "--range HEAD~1..HEAD: COMMITS block changes when range changes"
++  else
++    fail "--range HEAD~1..HEAD: expected commits=${EXPECTED_1}, got: ${STDOUT}"
++  fi
++
++  # =--range= form should also work.
++  STDOUT=$(echo "diff content" | (cd "${REPO_DIR}" && bash "${SCRIPT}" --range="HEAD~1..HEAD") 2>/dev/null || true)
++  if [[ "${STDOUT}" == *"range_commits=${EXPECTED_1}"* ]]; then
++    pass "--range=HEAD~1..HEAD: equals form parses identically"
++  else
++    fail "--range=HEAD~1..HEAD: expected commits=${EXPECTED_1}, got: ${STDOUT}"
++  fi
++fi
++
++rm -rf "${FAKE_VENV}"
++rm -f "${FAKE_SCRIPT}"
++
+ # ============================================================
+ echo ""
+ if [[ "${FAILS}" -eq 0 ]]; then

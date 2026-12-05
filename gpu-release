@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Stop the local reviewer's llama-server and free the GPU. No-op when nothing
+# is running. The next review starts a fresh server (a few seconds from the
+# page cache). Exit 0 on success, 1 if the server did not exit in time.
+set -euo pipefail
+dir="${XDG_RUNTIME_DIR:-/tmp/zat-localreview-$(id -u)}/zat-localreview"
+pidfile="${dir}/server.pid"
+[[ -f "${pidfile}" ]] || exit 0
+read -r pid name < "${pidfile}" || exit 0
+[[ "${pid}" =~ ^[0-9]+$ ]] || { rm -f "${pidfile}"; exit 0; }
+# Only signal our own llama-server, never a recycled PID.
+if [[ "$(ps -o comm= -p "${pid}" 2>/dev/null)" != llama-server* ]]; then
+  rm -f "${pidfile}"; exit 0
+fi
+kill -TERM "${pid}" 2>/dev/null || true
+for _ in $(seq 1 50); do
+  if ! kill -0 "${pid}" 2>/dev/null; then rm -f "${pidfile}"; echo "stopped ${name} (pid ${pid})"; exit 0; fi
+  sleep 0.1
+done
+echo "llama-server ${pid} did not exit within 5s" >&2
+exit 1

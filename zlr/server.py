@@ -1,0 +1,126 @@
+"""llama-server lifecycle: argv construction, start, readiness, stop.
+
+The server listens on a Unix domain socket only (no TCP port, no network
+exposure), in a 0700 directory under $XDG_RUNTIME_DIR. One server per user.
+It is started on demand by the first review and left running; with
+--sleep-idle-seconds it unloads the model (frees VRAM) after idling and
+reloads from the page cache on the next request.
+"""
+
+import fcntl
+import os
+import signal
+import subprocess
+import time
+from pathlib import Path
+
+from . import client
+
+REPO = Path(__file__).resolve().parent.parent
+DEFAULT_BIN = REPO / "vendor" / "llama.cpp" / "build-cuda" / "bin" / "llama-server"
+
+
+def runtime_dir():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/zat-localreview-{os.getuid()}"
+    d = Path(base) / "zat-localreview"
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = d.stat()
+    if st.st_uid != os.getuid() or (st.st_mode & 0o077):
+        raise RuntimeError(f"{d} must be owned by you with mode 0700")
+    return d
+
+
+def server_bin():
+    return Path(os.environ.get("ZLR_LLAMA_SERVER") or DEFAULT_BIN)
+
+
+def build_argv(profile, sock, binary=None, sleep_idle=None, log_file=None):
+    """Full llama-server command line for a resolved profile.
+
+    profile keys: model (path), draft (path or None), ctx (total KV tokens,
+    shared across slots), slots, args (extra flags).
+    """
+    argv = [str(binary or server_bin()),
+            "-m", profile["model"],
+            "--host", str(sock), "--port", "8080",
+            "-c", str(profile["ctx"]),
+            "-np", str(profile["slots"]), "--kv-unified",
+            "-fa", "on", "--jinja", "--no-webui",
+            "--alias", profile["name"]]
+    if profile.get("draft"):
+        # Explicit type: the auto-detected path aborts on the Gemma 4 MTP
+        # sidecar in llama.cpp fac2b15 (GGML_ASSERT embd_state).
+        argv += ["-md", profile["draft"],
+                 "--spec-type", profile.get("spec_type", "draft-mtp")]
+    if sleep_idle:
+        argv += ["--sleep-idle-seconds", str(sleep_idle)]
+    if log_file:
+        argv += ["--log-file", str(log_file)]
+    argv += list(profile.get("args", []))
+    return argv
+
+
+def wait_ready(sock, proc=None, timeout=300.0, poll=0.25):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc is not None and proc.poll() is not None:
+            raise RuntimeError(f"llama-server exited with status {proc.returncode}")
+        if client.health(sock) == "ok":
+            return
+        time.sleep(poll)
+    raise RuntimeError(f"llama-server not ready after {timeout:.0f}s")
+
+
+def start(profile, sock, log_path, detach=False, sleep_idle=None):
+    """Launch llama-server. detach=True puts it in its own session so it
+    outlives the review that started it."""
+    sock = Path(sock)
+    if sock.exists():
+        sock.unlink()
+    argv = build_argv(profile, sock, sleep_idle=sleep_idle)
+    log = open(log_path, "ab")
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=log, start_new_session=detach,
+                                close_fds=True)
+    finally:
+        log.close()
+    return proc
+
+
+def stop(proc, timeout=30.0):
+    if proc.poll() is not None:
+        return
+    proc.send_signal(signal.SIGTERM)
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
+
+
+class Lock:
+    """flock on a file in the runtime dir; serializes server startup."""
+
+    def __init__(self, path, timeout):
+        self.path, self.timeout, self.fd = Path(path), timeout, None
+
+    def __enter__(self):
+        self.fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+        deadline = time.monotonic() + self.timeout
+        while True:
+            try:
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    os.close(self.fd)
+                    self.fd = None
+                    raise TimeoutError(f"lock {self.path} held too long")
+                time.sleep(0.1)
+
+    def __exit__(self, *exc):
+        if self.fd is not None:
+            fcntl.flock(self.fd, fcntl.LOCK_UN)
+            os.close(self.fd)
+            self.fd = None

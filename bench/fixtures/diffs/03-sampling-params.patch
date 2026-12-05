@@ -1,0 +1,26 @@
+# Bench/eval fixture -- INTENTIONAL TEST DATA
+# Category: Python / correct (config change)
+# Expected: No issues found, or NOTE-level only. Zero BLOCK/WARN.
+# The diff adds Qwen-recommended sampling parameters (top_p, top_k,
+# repetition_penalty) to the existing SamplingParams construction.
+# This is a benign configuration improvement with no bugs.
+=== DIFF ===
+diff --git a/review.py b/review.py
+index c5be590..1c47740 100644
+--- a/review.py
++++ b/review.py
+@@ -124,7 +124,13 @@ def main() -> int:
+         enforce_eager=True,
+     )
+
+-    params = SamplingParams(temperature=0.2, max_tokens=4096)
++    params = SamplingParams(
++        temperature=0.2,
++        top_p=0.8,
++        top_k=20,
++        repetition_penalty=1.05,
++        max_tokens=4096,
++    )
+     messages = [
+         {"role": "system", "content": system_prompt},
+         {"role": "user", "content": user_input},

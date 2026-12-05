@@ -1,0 +1,1573 @@
+diff --git a/BACKLOG.md b/BACKLOG.md
+new file mode 100644
+index 0000000..efe0b3c
+--- /dev/null
++++ b/BACKLOG.md
+@@ -0,0 +1,10 @@
++# Backlog
++
++Durable register of considered proposals that were deferred, scoped out, or
++rejected. Read before drafting a new SPEC.md; swept at turn close.
++
++### deterministic-marker-write
++- **One-line description:** Convert codereview's Step 8 marker write (and the related UPSTREAM derivations in Step 2 refresh detection and Step 5.5 external reviewers) from LLM-interpreted bash snippets to a deterministic `bin/` script that codereview invokes for marker write and the pre-push hook invokes for hash recomputation (one dual-mode script, or a write/verify pair — implementation choice). Eliminates the LLM-split-Bash-call failure mode where `${UPSTREAM}` is lost between separate Bash tool calls and the marker silently falls through to the empty-tree hash (observed in PanelForge: codereview wrote empty-tree hash, hook computed real-diff hash, push blocked silently). Codereview and the hook share byte-for-byte identical UPSTREAM= derivations on paper, so the divergence is purely a shell-state-loss artifact across separate Bash tool invocations.
++- **Why deferred:** Out of scope for the current /tester design hardening from PanelForge feedback turn (SPEC 2026-05-01) which is locked to skill-prompt edits in `claude/skills/tester/SKILL.md`. This direction is a separate workstream (touches `bin/`, `claude/skills/codereview/SKILL.md`, `hooks/pre-push-codereview.sh`, plus lint coverage) and warrants its own spec. First identified as the "highest-value next improvement" in the 2026-04-09 spec's proposal section before being deferred in favor of /tester design.
++- **Revisit criteria:** The codereview→push hash mismatch is observed again on any project, OR the /tester design hardening turn lands and clears the SPEC.md slot, OR the codereview SKILL.md is materially edited for any reason (the touch is an opportunity to bundle the script extraction).
++- **Origin:** spec 2026-05-01
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0bc67f5..669fdb3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -49,9 +49,10 @@ This file is for developers modifying this repo: what each piece is, what must s
+ - **Marker hash computation.** Codereview Step 8 writes the push marker; the pre-push hook recomputes the same hash independently. PROJ_HASH derivation, sha256 truncation, and the file exclusion list must match across both sites — drift means the review passes but the push is blocked.
+ - **REVIEW_META field names.** Codereview writes a JSON footer; refresh detection (Step 2) and `/pr merge` grep for specific field names. Renaming a field silently breaks the readers.
+ - **Skip marker path.** `bin/codereview-skip` and the pre-push hook must use identical path templates and PROJ_HASH derivation.
+-- **Builder/verifier tool boundary.** Codereview and codefix have `Bash(*)` but no Edit/Write. The "Never fix code yourself" instruction (codereview, in Prompt Design Principles) and the explicit do-not-modify list (codefix) are the only guards against `sed -i` or shell-redirect bypass.
++- **Builder/verifier tool boundary.** Codereview has `Bash(*)` but no Edit/Write (verifier-only); codefix has Edit but no Write (modifies existing code, does not create files). The "Never fix code yourself" instruction (codereview, in Prompt Design Principles) and the explicit do-not-modify list (codefix) are the only guards against `sed -i` or shell-redirect bypass. Writer skills (`/spec`, `/tester`, `/security`) carry Write/Edit because they create and update working documents — `/tester` in particular had Write/Edit added when `/tester design` landed so it could write the durable contract section of TESTING.md. All BACKLOG.md mutations by `/spec` and `/tester` still flow through `spec-backlog-apply.sh` (see the Sweep manifest bullet); Write/Edit on BACKLOG.md from inside a skill is a regression.
+ - **BACKLOG.md prompt contracts.** Three intra-spec producer/consumer handoffs with no runtime gate: `### Backlog Sweep` (produced in Step 3c.5, consumed in Step 3g, summarized in Step 5); `### Revisit candidates` (produced in Step 3d, consumed in Step 3g); and the four-field entry template (`One-line description`, `Why deferred`, `Revisit criteria`, `Origin`) duplicated between Step 3c and the BACKLOG.md Format section. A subsection rename or field rename in one site silently misses entries in the other.
+-- **Sweep manifest stdin interface.** Spec Step 3g pipes a manifest to `bin/spec-backlog-apply.sh` via heredoc; the script parses `delete:` and `adopt:` ops and mutates BACKLOG.md deterministically. This split exists precisely so LLM non-compliance on state-mutation edits cannot silently rot BACKLOG.md: the skill decides; the script executes. Op prefixes and the annotation regex (`(ACTIVE in spec YYYY-MM-DD)`) must stay identical between skill and script.
++- **Sweep manifest stdin interface.** Spec Step 3g and `/tester design` Step D.6 pipe manifests to `bin/spec-backlog-apply.sh` via heredoc; the script parses `delete:`, `adopt:`, `purge-origin:`, and `append:` / `end-append` ops and mutates BACKLOG.md deterministically. All BACKLOG.md mutations flow through the script; no Write/Edit on BACKLOG.md from inside the skills. This split exists precisely so LLM non-compliance on state-mutation edits cannot silently rot BACKLOG.md: the skill decides; the script executes. Op prefixes, the `end-append` delimiter, and the annotation regex (`(ACTIVE in spec YYYY-MM-DD)`) must stay identical between skill and script. `purge-origin`'s carve-out for ACTIVE-annotated entries lives in the script's awk and is what lets `/tester design` dedup prior rollout entries without destroying adopted work. `append:`'s same-name collision check (with or without annotation) is the gate that stops `/tester design` from producing duplicate headings on revision.
++- **Tester/spec cross-skill contracts.** Four contact points where `/tester` prose must agree with `/spec` prose (or with itself). (1) The BACKLOG.md four-field entry template is duplicated in `/spec` (Step 3c and BACKLOG.md Format section) and `/tester` (Design Mode Step D.5); a field rename in any one site breaks consumers. (2) `tester design YYYY-MM-DD` is a canonical Origin form listed in `/spec`'s BACKLOG.md Format and emitted by `/tester design`; drift on either side means tester entries look ad-hoc to `/spec`'s sweep and overlap scans. (3) `# Durable test-architecture contract` is the exact H1 heading `/tester` Design Mode Step D.4 writes and `/tester` audit Step 5 preserves; a rename in one site means audit mode stops preserving the contract. (4) `/tester design` Step D.5.5 posts a fixed five-component pre-apply checklist (signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, conditional SPEC tension) to the user before the script in Step D.6 mutates BACKLOG.md; the checklist is always-on, the SPEC tension component is flag-not-block, and `tests/lint-skills.sh` enforces all five component names plus both guards. This is the user's only course-correct surface for proportionality and overlap calls; silent drift on a component name or on the always-on/flag-not-block guards shrinks that surface.
+ 
+ When editing any skill, hook, or bin script, run `tests/run-all.sh` afterward. If you add a new contract point (new marker, new cross-skill field, new shared path), add a corresponding lint check.
+ 
+diff --git a/CODEREVIEW.md b/CODEREVIEW.md
+index 7f10cf9..34154d9 100644
+--- a/CODEREVIEW.md
++++ b/CODEREVIEW.md
+@@ -1,8 +1,8 @@
+-## Review -- 2026-04-21 (commit: 538ce88)
++## Review -- 2026-05-01 (commit: 4702015)
+ 
+-**Review scope:** Refresh review. Focus: 1 file changed since prior review (commit 2cd4666) -- `zat.env-install.sh` (uncommitted). The previously-reviewed `claude/global-claude.md` change was committed as 538ce88; that file's content matches what was reviewed at 2cd4666. 0 already-reviewed files needed interaction-only checks.
++**Review scope:** Refresh review. Working-tree only -- no commits since the prior review (`reviewed_up_to=4702015`, current HEAD=4702015). 5 file(s) modified today since the prior review: `CLAUDE.md`, `README.md`, `SPEC.md`, `claude/skills/tester/SKILL.md`, `tests/lint-skills.sh`. Reviewed at full depth. The other working-tree-modified files (`bin/spec-backlog-apply.sh`, `claude/skills/spec/SKILL.md`, `tests/run-all.sh`, `tests/test-spec-backlog-apply.sh`, `CODEREVIEW.md`, `SECURITY.md`) were reviewed in the prior 2026-04-24 turn and have not been modified since (mtime check); checked for interactions with this turn's edits only.
+ 
+-**Summary:** New five-line "Customize for your machine" banner appended to `zat.env-install.sh` between the existing `==> Done` and `Verify:` blocks. Pure echo output pointing fresh installers at `claude/references/ml-gpu.md` and `claude/references/networking.md`; both files exist and already self-document as "machine-specific values, update for your hardware/machine." Banner pairs naturally with prior commit 538ce88 which dropped machine-specific values from the always-loaded `global-claude.md`. No variable interpolation, no command substitution, no logic, no functional change to install path. Idempotent. All 334 structural-lint and behavioral tests still pass. `/security` invoked on the two non-md files changed since the last security scan (`bin/spec-backlog-apply.sh` and `zat.env-install.sh`): 0 findings. External reviewers configured but no providers uncommented: ran silently, no output.
++**Summary:** Implements SPEC.md 2026-05-01 ("/tester design hardening from PanelForge feedback"). `claude/skills/tester/SKILL.md` adds the new `### Step D.5.5: Pre-apply checklist (visible to user)` section with five named components (Signals fingerprint, Contract shape, Rollout entry count, Per-entry overlap, SPEC tension) plus always-on and flag-not-block guards; D.1 extends to a "scan in two passes" framing covering all BACKLOG entries; D.4 softens the greenfield line cap from a hard "≤ 50" to "~50 (soft cap; trim if over by more than 10%, ≥ 56)"; D.5 adds a conditional `Coordinate with:` template field and a Why-deferred specificity soft hint. `tests/lint-skills.sh` adds 66 new checks in the Tester/spec cross-skill section (D.5/D.5.5/D.6 anchor lookups, position check, five-component name verification, both guard-keyword checks, Coordinate-with field check, soft-hint check, two-pass framing check, soft-cap and absent-hard-cap pair). `CLAUDE.md` adds the fourth Tester/spec contract bullet documenting D.5.5; `README.md` adds a Pre-apply checklist bullet to the Design-mode flows list. All 456 checks pass across 4 suites (lint 318, review-external 35, pre-push 39, spec-backlog-apply 64). Security scan of the 3 changed non-doc files (`bin/spec-backlog-apply.sh`, `tests/lint-skills.sh`, `tests/run-all.sh`): 0 findings.
+ 
+ **External reviewers:**
+ None configured (PATH binary present, but no providers uncommented in `~/.config/claude-reviewers/.env`).
+@@ -20,6 +20,6 @@ None.
+ None.
+ 
+ ---
+-*Prior review (2026-04-21): Light review of `claude/global-claude.md` editorial cleanup (drop machine-specific values from always-loaded summary, collapse duplicate Shared System Boundary forward-pointer). 0 findings.*
++*Prior review (2026-04-24): Refresh review of the `/tester design` mode rollout. 0 findings; one WARN auto-fix added the four-field BACKLOG template lint loop in `tests/lint-skills.sh` to close a documented-but-unenforced cross-skill contract.*
+ 
+-<!-- REVIEW_META: {"date":"2026-04-21","commit":"538ce88","reviewed_up_to":"538ce88c3273f83c3834cf65d82063bbe8234c0b","base":"origin/main","tier":"refresh","block":0,"warn":0,"note":0} -->
++<!-- REVIEW_META: {"date":"2026-05-01","commit":"4702015","reviewed_up_to":"47020150fbb3691a4cc3888cd8836a493826730e","base":"origin/main","tier":"refresh","block":0,"warn":0,"note":0} -->
+diff --git a/README.md b/README.md
+index bcb44b5..854f3ad 100644
+--- a/README.md
++++ b/README.md
+@@ -169,7 +169,7 @@ Global skills are installed by `zat.env-install.sh` and available in all Claude
+ | Code Review | [`/codereview`](claude/skills/codereview/SKILL.md) | Auto (pre-push) + manual | Adversarial review of uncommitted changes |
+ | Security | [`/security`](claude/skills/security/SKILL.md) | Manual + chained from codereview | Security audit (full repo or changes-only) |
+ | Architect | [`/architect`](claude/skills/architect/SKILL.md) | Manual only | Strategic architecture review (10 dimensions, HEALTHY/WATCH/ACT) |
+-| Tester | [`/tester`](claude/skills/tester/SKILL.md) | Manual only | Test strategy assessment |
++| Tester | [`/tester`](claude/skills/tester/SKILL.md) | Manual only | Test strategy assessment (`/tester`) and durable test-architecture design (`/tester design`) |
+ | Pull Request | [`/pr`](claude/skills/pr/SKILL.md) | Manual only | Create, inspect, or merge GitHub PRs |
+ 
+ ### Prompt Design Principles
+@@ -293,20 +293,29 @@ For external or cloned projects, SPEC.md describes what you are building or chan
+ 
+ **"No strategic concerns at this time"** is a valid and expected outcome. Most codebases have sound architecture.
+ 
+-### [`/tester`](claude/skills/tester/SKILL.md): Test Strategy Review
++### [`/tester`](claude/skills/tester/SKILL.md): Test Strategy Review and Design
+ 
+ **Persona:** Principal Software Design Engineer in Test (SDE/T).
+ 
+-**Trigger:** Manual only (`/tester`). Not auto-invoked.
++**Trigger:** Manual only (`/tester` for audit, `/tester design` for architecture design). Not auto-invoked.
+ 
+-**What it does:**
+-1. Reads prior assessment from TESTING.md, SECURITY.md, CODEREVIEW.md, and SPEC.md (scoped reads)
+-2. Discovers test infrastructure: test files, frameworks, CI/CD configs, coverage tools, pre-commit hooks, deployment configs
+-3. Evaluates 9 dimensions: test coverage strategy (are the right things tested?), automation maturity, automatic test execution (tests that must be run manually are often not run), CI/CD integration, framework choices, fixture management, flaky test patterns, missing test categories, and development loop cadence (whether test timing supports autonomous iteration)
+-4. Reports findings as BLOCK / WARN / NOTE. Does not write or run individual tests.
+-5. Updates `TESTING.md` with dated assessment and status of prior recommendations
++**Two modes:**
++
++- **Audit mode** (`/tester`): reviews the live test strategy and appends a dated finding to TESTING.md. Reads prior assessment (scoped: most recent entry + metadata footer), discovers test infrastructure, evaluates 9 dimensions (test coverage strategy, automation maturity, automatic execution, CI/CD integration, framework choices, fixture management, flaky test patterns, missing categories, and development loop cadence), reports findings as BLOCK / WARN / NOTE.
++
++- **Design mode** (`/tester design`): writes or revises a durable test-architecture contract. The contract is a section under the exact H1 heading `# Durable test-architecture contract` appended to TESTING.md; a fresh Claude session can cold-open it and know how to run the suite and add a new test without reading other files. The section covers a cold-open command, the single entry point, a duration philosophy, a proxy/drift strategy, a human-eval strategy, and a "what not to test" precision boundary. Alongside the contract, design mode appends rollout entries to `BACKLOG.md` (each with `Origin: tester design YYYY-MM-DD`) for the concrete work needed to move the project toward the contract. Those rollout entries flow through `/spec`'s normal cycle: the overlap scan at draft, the Backlog Sweep at turn close, and revisit-candidate adoption when criteria fire.
++
++**Design-mode flows:**
++
++- *Greenfield bootstrap:* `/tester design` on a project with no contract yet seeds a minimum contract (~50 lines, soft cap) plus rollout entries. Proportional to the project's current maturity — a new prototype does not get a three-tier dispatcher.
++- *Revision:* `/tester design` again replaces the contract section and dedups prior `tester design`-origin rollout entries in BACKLOG.md, except entries annotated `(ACTIVE in spec YYYY-MM-DD)` which are preserved as committed spec work. `git diff` shows what changed.
++- *Reject:* `git checkout TESTING.md BACKLOG.md` reverts the design when the files existed before the run; `rm -f TESTING.md BACKLOG.md` clears them when this run created them. No marker files, no hidden state.
++- *Audit after design:* `/tester` appends its dated finding ABOVE the contract H1; the contract section below is preserved intact.
++- *Pre-apply checklist (visible to user):* before BACKLOG.md mutates, design mode posts a fixed five-component block — signals fingerprint, contract shape + line count, rollout count + justification, per-entry overlap scan, and a conditional SPEC tension line when SPEC.md punts the testing surface this rollout fills. Always-on, never gated. The SPEC tension line is flag-not-block (post and proceed; the user can interrupt). This is the user's course-correct surface for the proportionality and overlap calls the LLM made silently in earlier steps.
++
++**More proxy, less critic.** The design-mode prompt pushes projects toward measurable proxies (latency windows, perceptual-hash tolerance, JSON-schema adherence, baseline diffs) rather than adding another critic (an LLM reading output). This is the oracle/proxy/critic split from [The Bitter Lesson of Agentic Coding](https://agent-hypervisor.ai/posts/bitter-lesson-of-agentic-coding/): critics are cheap and weak (shared blind spots with the generator); proxies catch regressions the generator cannot see.
+ 
+-**"This is fine for now"** is valid. A new prototype with a few pytest files and no CI is fine. A production API with no integration tests is not. The assessment is always proportional to the project's maturity and goals.
++**"This is fine for now"** remains valid for audit mode. A new prototype with a few pytest files and no CI is fine. A production API with no integration tests is not. Audit is always proportional to the project's maturity and goals.
+ 
+ ### [`/pr`](claude/skills/pr/SKILL.md): Pull Request Workflow
+ 
+@@ -383,10 +392,10 @@ Four skills write per-project files to the project root. These files are working
+ | File | Written by | Contents |
+ |------|-----------|----------|
+ | `SPEC.md` | `/spec` | Current acceptance criteria, goal, context |
+-| `BACKLOG.md` | `/spec` (optional) | Deferred proposals register: ideas considered and deferred, with revisit criteria |
++| `BACKLOG.md` | `/spec` (optional), `/tester design` | Deferred proposals register: ideas considered and deferred, with revisit criteria |
+ | `CODEREVIEW.md` | `/codereview` | Dated review history, findings, fixes applied |
+ | `SECURITY.md` | `/security` | Security findings, resolved issues, accepted risks |
+-| `TESTING.md` | `/tester` | Test strategy assessment, recommendation status |
++| `TESTING.md` | `/tester`, `/tester design` | Dated audit entries above a durable test-architecture contract section |
+ 
+ ### Cross-Skill Context Graph
+ 
+@@ -396,10 +405,11 @@ Skills read each other's persistent files to share context. The reading graph ha
+                     SPEC.md (upstream of all review skills)
+                        |
+                        v
+-spec        -> writes SPEC.md (reads CODEREVIEW.md, TESTING.md for context)
++spec        -> writes SPEC.md and BACKLOG.md (reads CODEREVIEW.md, TESTING.md for context)
+ codereview  -> reads SPEC.md, SECURITY.md, TESTING.md
+ security    -> reads SPEC.md, CODEREVIEW.md
+-tester      -> reads SPEC.md, SECURITY.md, CODEREVIEW.md
++tester      -> audit: reads SPEC.md, SECURITY.md, CODEREVIEW.md; writes TESTING.md
++            -> design: reads TESTING.md, SPEC.md, BACKLOG.md; writes TESTING.md contract + BACKLOG.md rollout
+ architect   -> reads all four (terminal node, produces no persistent file)
+ pr          -> reads all four metadata footers (terminal node, produces no persistent file)
+ ```
+diff --git a/SECURITY.md b/SECURITY.md
+index 01d61c7..f7dfbd8 100644
+--- a/SECURITY.md
++++ b/SECURITY.md
+@@ -1,6 +1,6 @@
+-## Security Review — 2026-04-21 (scope: paths)
++## Security Review — 2026-05-01 (scope: paths)
+ 
+-**Summary:** Reviewed `bin/spec-backlog-apply.sh` and `zat.env-install.sh`. No exploitable issues found. The apply script consumes a stdin manifest with pure parameter expansion (no `eval`), passes captured strings to `awk` via `-v` (string assignment, not code), and writes only to the literal filename `BACKLOG.md` via `mktemp` + `mv`. The install script refuses to run as root, derives all writes to user-owned directories (`~/.claude`, `~/bin`, `~/.config/claude-reviewers`), passes user-derived strings to `jq` via `--arg`, and the reviewer `.env` template holds placeholders only. No network calls, no credential surface, no exposed input from external attackers.
++**Summary:** Reviewed `bin/spec-backlog-apply.sh`, `tests/lint-skills.sh`, and `tests/run-all.sh`. No exploitable issues. The apply script's stdin-only manifest interface uses `printf '%s'` and `awk -v` string assignment (no `eval`, no command substitution from manifest input, no regex with attacker-controlled patterns), with file writes confined to `mktemp` plus `mv` to a hardcoded `BACKLOG.md` in cwd. Confirmed by direct exploit attempts that command substitution embedded in headings or append bodies is preserved as literal text and not executed. The lint script reads only repo-local paths derived from its own `dirname`, invokes only read-only tools (`grep`, `awk`, `sha256sum`, `shellcheck`), and writes nothing outside its own variables. The runner script hardcodes the four suite paths under `TESTS_DIR`. No secrets in the files or recent git history of these paths. All 456 checks pass across 4 suites.
+ 
+ ### Findings
+ 
+@@ -12,6 +12,6 @@ No security issues identified.
+ - **Tag-bypass regex in pre-push hook** (hooks/pre-push-codereview.sh:101): Combined branch+tag push could skip codereview gate. Defense-in-depth gap, not actively exploitable since the hook is advisory and user-controlled. Previously flagged as WARN.
+ 
+ ---
+-*Prior review (2026-04-19, scope: paths): Reviewed `bin/spec-backlog-apply.sh` and `tests/lint-skills.sh`. No findings. Apply script uses pure parameter expansion and awk -v string assignment; lint script reads only repo-local files with hardcoded patterns.*
++*Prior review (2026-04-24, scope: paths): Reviewed `bin/spec-backlog-apply.sh`, `tests/lint-skills.sh`, `tests/run-all.sh`, `tests/test-spec-backlog-apply.sh`, and `zat.env-install.sh`. 0 findings. Apply script's `purge-origin` op used pure parameter expansion and awk `-v` string assignment; new behavioral test suite used `mktemp -d` with trapped cleanup; install script refused root and wrote only to user-owned dirs.*
+ 
+-<!-- SECURITY_META: {"date":"2026-04-21","commit":"538ce88c3273f83c3834cf65d82063bbe8234c0b","scope":"paths","scanned_files":["bin/spec-backlog-apply.sh","zat.env-install.sh"],"block":0,"warn":0,"note":0} -->
++<!-- SECURITY_META: {"date":"2026-05-01","commit":"47020150fbb3691a4cc3888cd8836a493826730e","scope":"paths","scanned_files":["bin/spec-backlog-apply.sh","tests/lint-skills.sh","tests/run-all.sh"],"block":0,"warn":0,"note":0} -->
+diff --git a/SPEC.md b/SPEC.md
+index b0dd0b8..176ca93 100644
+--- a/SPEC.md
++++ b/SPEC.md
+@@ -1,49 +1,44 @@
+-## Spec -- 2026-04-09 -- Local GPU reviewer integration (qwen)
++## Spec — 2026-05-01 — /tester design hardening from PanelForge feedback
+ 
+-**Goal:** Add the qwen-2.5-localreview project as an optional local reviewer in `review-external.sh`, running as a peer alongside the existing OpenAI and Google providers. Users who have not cloned the qwen project should experience zero side effects.
++**Goal:** Add a visible pre-apply checklist to `/tester design` so the user can course-correct before the script mutates BACKLOG.md, plus four smaller refinements (overlap scan strengthening, overlap-append handling, line-cap softening, boilerplate-Why-deferred soft hint) drawn from a real greenfield run on PanelForge. The hardening targets the only "evaluate what you just did" surface the skill currently lacks; everything else is incremental polish on the same skill.
+ 
+ ### Acceptance Criteria
+ 
+-- [x] `bin/review-external.sh` contains a `call_local` function that invokes `review.py` via the project's venv Python, using the same `--system` / `--input` file interface the existing providers use (`SYSTEM_FILE`, `USER_FILE`). Findings are tagged `(qwen)` and follow the same `[SEVERITY] (provider) file:line -- description` format as openai and google.
+-- [x] The local provider is gated on two `.env` variables: `LOCAL_REVIEW_SCRIPT` and `LOCAL_REVIEW_VENV`. When both are set and the script file exists, the provider runs. When either is missing, empty, or the script file does not exist on disk, the provider is skipped silently (no stderr noise, no exit code change).
+-- [x] The local provider runs in parallel with the other providers (same background-job + wait pattern). It respects the same `REVIEW_TIMEOUT` as the cloud providers. Timeout or crash produces a `[qwen]` message on stderr and returns 0 (fail-open, identical to openai/google failure handling).
+-- [x] `~/.config/claude-reviewers/.env` gains a commented-out `# --- Local (qwen) ---` section with `LOCAL_REVIEW_SCRIPT`, `LOCAL_REVIEW_VENV`, and `LOCAL_MODEL` entries, following the same pattern as the OpenAI and Google sections. The installer (`zat.env-install.sh`) creates or updates this section idempotently.
+-- [x] When `~/src/qwen-2.5-localreview/` does not exist (directory absent, venv absent, or `review.py` missing), all of the following produce identical behavior to today: (a) `review-external.sh` with no `.env` file, (b) `review-external.sh` with the local section commented out, (c) `review-external.sh` with the local section uncommented but pointing at a nonexistent path. No errors, no warnings, exit 0.
+-- [x] `tests/test-review-external.sh` gains tests covering the local provider's absence scenarios: (a) `LOCAL_REVIEW_SCRIPT` set but file does not exist on disk, (b) `LOCAL_REVIEW_SCRIPT` and `LOCAL_REVIEW_VENV` both empty, (c) only `LOCAL_REVIEW_SCRIPT` set (missing `LOCAL_REVIEW_VENV`). All must exit 0 with no stdout and no stderr.
+-- [x] README.md mentions the local reviewer in three places: (a) the "External reviewers (optional)" paragraph in the codereview section, noting the local option and its limitations (14B model produces more false positives than cloud models, useful as a second opinion), (b) the "Review pipeline sequencing" paragraph acknowledging local runs in parallel with cloud providers, (c) the directory overview, if the install script or repo structure changes. The roadmap "Done" section for the current version includes a line item.
+-- [x] The codereview skill's SKILL.md does not need changes (it calls `review-external.sh` generically), but the existing `review-external.sh` header comment is updated to document the `LOCAL_REVIEW_SCRIPT`, `LOCAL_REVIEW_VENV`, and `LOCAL_MODEL` variables alongside the existing ones.
++- [x] **Step D.5.5 exists.** `claude/skills/tester/SKILL.md` contains a new section titled `### Step D.5.5: Pre-apply checklist (visible to user)`, positioned between the existing Step D.5 and Step D.6. The section instructs the LLM to post a fixed-structure block to the user before the script invocation in Step D.6, and explicitly enumerates the five required components below.
+ 
+-### Context
++- [x] **Pre-apply checklist structure.** The block has these components, posted in order: (a) Signals fingerprint — one line drawn from Step D.2. (b) Contract shape chosen (greenfield seed / growing two-tier / mature full-dimension) plus the line count of the contract section just written to TESTING.md. (c) Rollout entry count plus a one-line justification. (d) Per-entry overlap scan result — one line per rollout entry, of the form `<short name>: no overlap` or `<short name>: overlaps <other-entry-name>`; this component is omitted only when there are zero rollout entries. (e) SPEC tension line — present only when SPEC.md punts the testing surface this rollout fills (explicit out-of-scope clause, "no automated tests this turn," equivalent); otherwise omitted. The skill prompt names each component so the lint check can verify the enumeration.
+ 
+-The qwen-2.5-localreview project (`~/src/qwen-2.5-localreview/`) provides a `review.py` script that runs Qwen2.5-Coder-14B-Instruct-AWQ via vLLM offline inference. It accepts `--system <file> --input <file>` arguments (same prompt files `review-external.sh` already creates as `SYSTEM_FILE` and `USER_FILE`), writes findings to stdout and status/timing to stderr, and exits 0 on all error paths (fail-open). The integration guide is at `~/src/qwen-2.5-localreview/integration/integration-guide.md` and includes a ready-to-paste `call_local` function in `integration/call_local.sh`.
++- [x] **SPEC tension is flag, not block.** When component (e) fires, the skill posts the tension line and proceeds directly to Step D.6 — no user-confirmation round-trip, no halt. The skill prompt states this in plain prose so a future revision does not silently convert the flag into a gate.
+ 
+-Key design points from the qwen project:
+-- The script path and venv path are the two required config variables. `LOCAL_MODEL` is optional (defaults to the AWQ model in `review.py`).
+-- The local provider does not need an "effort" knob analogous to `OPENAI_EFFORT` or `GEMINI_EFFORT`. The model runs a single inference pass with fixed sampling parameters (temperature 0.2, max_tokens 4096). The only tunable is `LOCAL_MODEL` itself (swap to a different model if desired). Keeping the `.env` section to three lines (script, venv, model) is appropriate.
+-- The `call_local` function captures stderr separately, forwards it after completion (same as cloud providers), and uses the existing `TIMEOUT` variable with the `timeout` command.
+-- Unlike the cloud providers which check for a non-empty API key, the local provider should also verify the script file actually exists on disk before launching. This prevents confusing errors when the `.env` points at a path that was deleted or never set up.
++- [x] **Step D.1 overlap scan covers all BACKLOG entries.** Step D.1's instructions (currently scoped to `tester design`-origin entries) are extended to scan every BACKLOG entry for topical overlap with the rollout the LLM is drafting. Topical overlap is judgment-based — substantively the same goal or strongly overlapping problem area — not name-match. Scan results are the source for the per-entry overlap line in Step D.5.5.
+ 
+-The installer change creates the `.env` file if absent and appends the local section if not already present. This follows the pattern requested by the user: pre-populated but commented out, so uncommenting is all a user needs to do after running `setup.sh` in the qwen project.
++- [x] **Overlap-append handling.** When Step D.1's scan plus Step D.5's drafting identifies a topical overlap with a non-tester BACKLOG entry, the rollout entry's body (written verbatim inside the `append:` / `end-append` block in Step D.6) gains a `**Coordinate with:** <other-entry-name>` line appended after the `Origin:` field. Step D.5's four-field template documentation in tester/SKILL.md is updated to describe this conditional fifth field. `bin/spec-backlog-apply.sh` is unchanged; the field is additive body content the script preserves verbatim.
+ 
+-Relevant zat.env practices: shell scripts must be idempotent, use `set -euo pipefail`, guard with existence checks. Tests should follow the existing `pass()`/`fail()` pattern in `test-review-external.sh`. The installer must have no side effects for users who do not have the qwen project.
++- [x] **Greenfield line cap softened.** Step D.4's greenfield proportionality rule reads "~50 lines, trim if over by more than 10% (≥ 56)" (or equivalent prose making the soft cap explicit) instead of the prior "total ≤ 50 lines." Other proportionality rules (growing, mature) are unchanged.
+ 
+----
+-*Prior spec (2026-04-08): External multi-model code review. 9/9 criteria met.*
++- [x] **Boilerplate-Why-deferred soft hint.** Step D.5 contains a hint paragraph: if "Out of scope for current contract seed" applies verbatim to a majority of rollout entries, the LLM replaces at least half with entry-specific reasons (examples in the prompt: "Requires `<dependency>` to land first," "No test framework chosen yet," "Single-author cadence makes this premature"). Worded as a hint, not a hard check; the LLM uses judgment, and the lint check verifies presence of the hint, not enforcement of the behavior.
+ 
+-### Proposal (2026-04-09)
++- [x] **Lint coverage.** `tests/lint-skills.sh`'s "Tester/spec cross-skill contracts" section gains: (a) a check that the `### Step D.5.5` anchor exists in tester/SKILL.md. (b) checks that the section text references each of the five required components by name. (c) a position check confirming D.5.5 appears between D.5 and D.6 (grep line numbers + numeric comparison). (d) a check for the `Coordinate with:` field in Step D.5's template documentation. Existing checks in the Tester/spec section either continue to pass or are intentionally updated where the hardening invalidates a prior anchor.
+ 
+-**What happened:** The local GPU reviewer was integrated into the external review pipeline as a peer to OpenAI and Google. `call_local` in `review-external.sh` invokes `review.py` via the qwen project's venv, runs in parallel with cloud providers, and fails open on all error paths including OOM killer (exit 137). The installer creates or appends the `.env` template idempotently. Nine behavioral tests and five lint checks were added. README updated in six places with a limitations callout for the 14B model.
++- [x] **Documentation and test-suite parity.** `CLAUDE.md`'s "Tester/spec cross-skill contracts" bullet under the Prompt/infrastructure boundary section adds a fourth contact point covering Step D.5.5 (visible-output requirement and its five-component structure). `README.md`'s `/tester` Design-mode flows section gains one bullet describing the pre-apply checklist as the user's course-correct surface. `tests/run-all.sh` succeeds after all changes land (no regressions in the 432-check baseline beyond intentional updates).
+ 
+-During live testing, two issues were found and fixed: (1) `call_local` passed `--model` as a CLI argument, but `review.py` reads `LOCAL_MODEL` from the environment; codereview caught this as a BLOCK and codefix resolved it. (2) The synthetic `$0.00` status line masked `review.py`'s more informative timing/token output; fixed by only emitting the fallback when `review.py` didn't produce its own `[qwen]` line. A vLLM OOM was traced to the qwen project's default `max_model_len=32768` and `gpu_memory_utilization=0.95`; fixes shipped in the qwen repo.
++### Context
+ 
+-**Questions and directions:**
++**Why this turn.** The prior turn (2026-04-24) shipped `/tester design` mode with audit/design dispatch, the durable contract H1, rollout entries via `spec-backlog-apply.sh`'s new `purge-origin` and `append` ops, and full lint coverage. PanelForge (`~/src/PanelForge`, single-file HTML demo, no test framework) was the first real-world greenfield run. The output was solid — 52-line greenfield seed in TESTING.md, 6 well-formed rollout entries in BACKLOG.md (one of which manually noted overlap with an existing entry by referencing it in body prose) — but the run had no surface for the user to evaluate the LLM's proportionality and overlap judgments before BACKLOG.md mutated. Specifically: the proportionality call (52 lines vs. 50-line cap; 6 entries at the upper bound of the 3–6 range) was made silently in Step D.3 ("out loud to yourself; not to the user"), and a SPEC tension worth flagging (PanelForge SPEC.md explicitly puts automated tests out of scope this turn while the rollout proposes adding them) went unreported. This turn closes those gaps.
+ 
+-1. **Deterministic marker write.** The highest-value next improvement: moving the push marker write from an LLM-interpreted bash snippet to a `bin/write-review-marker.sh` script. This would eliminate the riskiest prompt/infrastructure boundary (LLM deviation from the snippet breaks the push gate) and remove 5+ structural lint checks that compare bash snippets between skill and hook. The `codereview-skip` script already demonstrates this pattern.
++**Design choices made (alternatives on request).**
+ 
+-2. **Pre-push hook dry-run testing.** Adding a `--verify` flag to the pre-push hook would enable integration testing of marker matching, hash computation, and skip marker consumption without actually pushing. This would replace several grep-based structural checks with behavioral verification.
++- **Always-on visible checklist, no flag-gating.** Alternative: gate behind `--show-reasoning` or similar. Chose always-on because the checklist is the only window the user has into the proportionality and overlap calls; making it opt-in defeats the purpose for the user who would benefit most.
++- **Flag-not-block on SPEC tension.** Alternative: halt and require user confirmation. Chose flag-not-block because the rollout-as-latent-backlog use case is legitimate (entries flow through `/spec`'s revisit-criteria loop later); halting forces friction on the common case.
++- **Append-with-coordinate-line on overlap, not skip.** Alternative: skip the overlap entry, or surface and let the user choose at runtime. Chose append-with-coordinate-line because PanelForge already did this manually (`real-mode-canary-when-key-available` referenced `openrouter-model-availability-check` in body prose) and it is the right shape — the rollout is real work the user wants tracked, and the coordinate field gives `/spec`'s adoption flow visibility into the relationship.
++- **Soft hint on boilerplate Why-deferred.** Alternative: hard check that fails the run if N of M entries use the boilerplate phrase. Chose soft hint because hard checks tend to push the LLM into over-explaining; the goal is judgment, not enforcement.
++- **No script changes.** All hardening is prompt-only or lint-only. `bin/spec-backlog-apply.sh` is unchanged; the `append:` / `end-append` block already preserves arbitrary body content, including the `Coordinate with:` field.
+ 
+-3. **Downstream validation.** The full pipeline (install, codereview, codefix, external reviewers, push gate) has been tested within zat.env itself but not yet on a downstream project. Running `/codereview` on a real project would verify the wiring works end-to-end.
++**Files in scope.** `claude/skills/tester/SKILL.md` (new D.5.5; D.1, D.4, D.5 edits), `tests/lint-skills.sh` (new checks in the Tester/spec section), `CLAUDE.md` (one new contract-point bullet), `README.md` (one new bullet in Design-mode flows). Out of scope: changes to audit mode, changes to other skills, anything that touches PanelForge or `bin/spec-backlog-apply.sh`. Skipped from this turn by user direction: re-running `/tester design` on PanelForge as live validation. The lint and behavioral suites are sufficient gating; PanelForge re-validation can happen separately if desired.
+ 
+-4. **v2 direction: /verify or loop orchestrator.** The roadmap lists `/verify` (test suite execution as ground truth) and loop orchestration as next milestones. The marker script (item 1) is a prerequisite for reliable autonomous loops since a flaky push gate would break the loop.
++**Relevant zat.env practices.** Skill files self-contained, ≤ ~500 lines (tester/SKILL.md is at 471; the additions should fit). Prompt/infrastructure boundary: D.5.5 is prompt-only and lint-enforced, so it is a single-source contract point living entirely in the skill prompt and the lint check, with no script counterpart to keep in sync. "Prompts must earn their keep": D.5.5 names the failure mode it prevents (silent proportionality and overlap calls). Coding practices: small committable increments — D.5.5 lands first as the centerpiece, then D.1 / D.5 edits, then lint, then docs, with `tests/run-all.sh` between each. Writing-style: professional, direct, concise; no AI-voice patterns; no em-dashes in stored prose.
++
++---
++*Prior spec (2026-04-24): /tester design mode. 10/10 criteria verified met against the working-tree implementation. Design Mode shipped across `claude/skills/tester/SKILL.md` (steps D.1–D.7, audit-mode preservation), `claude/skills/spec/SKILL.md` (canonical Origin form), `bin/spec-backlog-apply.sh` (`purge-origin:` and `append:` / `end-append` ops), `tests/lint-skills.sh` (Tester/spec cross-skill section), `tests/run-all.sh`, and the new `tests/test-spec-backlog-apply.sh` (64 behavioral checks). All 432 checks pass across 4 suites; codereview and security findings 0/0/0. The PanelForge greenfield run validated the design and surfaced this turn's hardening direction.*
+ 
+-<!-- SPEC_META: {"date":"2026-04-09","title":"Local GPU reviewer integration (qwen)","criteria_total":8,"criteria_met":8} -->
++<!-- SPEC_META: {"date":"2026-05-01","title":"/tester design hardening from PanelForge feedback","criteria_total":9,"criteria_met":9} -->
+diff --git a/bin/spec-backlog-apply.sh b/bin/spec-backlog-apply.sh
+index 4e2b8ac..91830e7 100755
+--- a/bin/spec-backlog-apply.sh
++++ b/bin/spec-backlog-apply.sh
+@@ -4,16 +4,36 @@ set -euo pipefail
+ # Apply a BACKLOG sweep manifest (read from stdin) to BACKLOG.md.
+ #
+ # Deterministic counterpart to the /spec skill's proposal-consume step
+-# (Step 3g). Keeps BACKLOG.md mutations out of LLM-executed file edits.
++# (Step 3g) and /tester design mode. Keeps BACKLOG.md mutations out of
++# LLM-executed file edits.
+ #
+ # Invocation:
+ #   spec-backlog-apply.sh <<'MANIFEST'
+ #   delete: <heading as it appears or appeared in BACKLOG.md>
+ #   adopt: <heading> | <YYYY-MM-DD>
++#   purge-origin: <origin prefix>
++#   append: <heading>
++#   <entry body lines, verbatim>
++#   end-append
+ #   MANIFEST
+ #
+ # Heading matching strips any trailing "(ACTIVE in spec YYYY-MM-DD)" on
+ # both sides, so the manifest may name a heading with or without annotation.
++#
++# purge-origin removes every entry whose Origin field starts with the
++# given prefix (backticks stripped), except entries whose heading carries
++# an (ACTIVE in spec ...) annotation. Zero matches is a success; one
++# PURGED line is reported per removed entry.
++#
++# append writes a new entry "### <heading>\n<body>" to BACKLOG.md. The
++# body spans every manifest line between "append: <heading>" and the
++# next "end-append" line (exact match, no leading whitespace). An
++# already-present heading (with or without an ACTIVE annotation) emits
++# SKIPPED and no write; otherwise APPENDED and the entry is added. If
++# BACKLOG.md does not exist and the manifest has append ops, the file is
++# created with the standard `# Backlog` header. Ops run in parse order
++# where independent; across op types the order is delete, adopt, purge,
++# append.
+ 
+ BACKLOG=BACKLOG.md
+ 
+@@ -27,7 +47,29 @@ strip_annot() {
+ deletes=()
+ adopt_headers=()
+ adopt_dates=()
++purge_prefixes=()
++append_headers=()
++append_bodies=()
++in_append=0
++current_header=""
++current_body=""
+ while IFS= read -r line; do
++  if [[ "$in_append" -eq 1 ]]; then
++    if [[ "$line" == "end-append" ]]; then
++      append_headers+=("$current_header")
++      append_bodies+=("$current_body")
++      in_append=0
++      current_header=""
++      current_body=""
++      continue
++    fi
++    if [[ -z "$current_body" ]]; then
++      current_body="$line"
++    else
++      current_body+=$'\n'"$line"
++    fi
++    continue
++  fi
+   line="${line# }"
+   case "$line" in
+     delete:*)
+@@ -47,12 +89,43 @@ while IFS= read -r line; do
+         adopt_dates+=("$date")
+       fi
+       ;;
++    purge-origin:*)
++      prefix="${line#purge-origin:}"
++      prefix="${prefix# }"
++      prefix="${prefix%"${prefix##*[![:space:]]}"}"
++      [[ -n "$prefix" ]] && purge_prefixes+=("$prefix")
++      ;;
++    append:*)
++      hdr="${line#append:}"
++      hdr="${hdr# }"
++      hdr=$(printf '%s' "$hdr" | strip_annot)
++      if [[ -n "$hdr" ]]; then
++        in_append=1
++        current_header="$hdr"
++        current_body=""
++      fi
++      ;;
+   esac
+ done <<< "$manifest"
+ 
+-total_ops=$((${#deletes[@]} + ${#adopt_headers[@]}))
++if [[ "$in_append" -eq 1 ]]; then
++  printf 'ERROR: append block for %s missing end-append delimiter\n' \
++    "$current_header" >&2
++  exit 1
++fi
++
++total_ops=$((${#deletes[@]} + ${#adopt_headers[@]} + ${#purge_prefixes[@]} + ${#append_headers[@]}))
+ [[ "$total_ops" -gt 0 ]] || exit 0
+ 
++if [[ ! -f "$BACKLOG" ]] && [[ "${#append_headers[@]}" -gt 0 ]]; then
++  cat > "$BACKLOG" <<'HEADER'
++# Backlog
++
++Durable register of considered proposals that were deferred, scoped out, or
++rejected. Read before drafting a new SPEC.md; swept at turn close.
++HEADER
++fi
++
+ if [[ ! -f "$BACKLOG" ]]; then
+   printf 'BACKLOG.md not found; skipping %d op(s)\n' "$total_ops" >&2
+   exit 0
+@@ -115,6 +188,86 @@ for i in "${!adopt_headers[@]}"; do
+   fi
+ done
+ 
++for prefix in "${purge_prefixes[@]}"; do
++  tmp=$(mktemp)
++  purged_list=$(mktemp)
++  awk -v prefix="$prefix" -v purged_file="$purged_list" '
++    function flush_entry() {
++      if (!in_entry) return
++      should_purge = 0
++      if (!has_active) {
++        for (i = 1; i <= buf_len; i++) {
++          if (buf[i] ~ /\*\*Origin:\*\*/) {
++            origin = buf[i]
++            sub(/^.*\*\*Origin:\*\*[[:space:]]*/, "", origin)
++            gsub(/`/, "", origin)
++            sub(/[[:space:]]+$/, "", origin)
++            if (index(origin, prefix) == 1) {
++              should_purge = 1
++              break
++            }
++          }
++        }
++      }
++      if (should_purge) {
++        print entry_heading >> purged_file
++      } else {
++        for (i = 1; i <= buf_len; i++) print buf[i]
++      }
++      in_entry = 0
++      buf_len = 0
++      has_active = 0
++      entry_heading = ""
++    }
++    /^### / {
++      flush_entry()
++      in_entry = 1
++      entry_heading = $0
++      sub(/^### /, "", entry_heading)
++      if (entry_heading ~ / \(ACTIVE in spec [0-9]{4}-[0-9]{2}-[0-9]{2}\)$/) {
++        has_active = 1
++      }
++      buf[++buf_len] = $0
++      next
++    }
++    /^## / {
++      flush_entry()
++      print
++      next
++    }
++    in_entry {
++      buf[++buf_len] = $0
++      next
++    }
++    { print }
++    END { flush_entry() }
++  ' "$BACKLOG" > "$tmp"
++  mv "$tmp" "$BACKLOG"
++  while IFS= read -r purged_heading; do
++    printf 'PURGED: %s (origin prefix: %s)\n' "$purged_heading" "$prefix"
++  done < "$purged_list"
++  rm -f "$purged_list"
++done
++
++for i in "${!append_headers[@]}"; do
++  hdr="${append_headers[$i]}"
++  body="${append_bodies[$i]}"
++  if awk -v t="$hdr" '
++    /^### / {
++      h=$0
++      sub(/^### /, "", h)
++      sub(/ \(ACTIVE in spec [0-9]{4}-[0-9]{2}-[0-9]{2}\)$/, "", h)
++      if (h == t) { found=1; exit }
++    }
++    END { exit !found }
++  ' "$BACKLOG"; then
++    printf 'SKIPPED: %s (heading already present)\n' "$hdr"
++    continue
++  fi
++  printf '\n### %s\n%s\n' "$hdr" "$body" >> "$BACKLOG"
++  printf 'APPENDED: %s\n' "$hdr"
++done
++
+ count=$(awk '/^```/{f=!f; next} !f && /^### /{n++} END{print n+0}' "$BACKLOG")
+ printf 'BACKLOG.md: %s entries\n' "$count"
+ 
+diff --git a/claude/skills/spec/SKILL.md b/claude/skills/spec/SKILL.md
+index d0ee009..555db73 100644
+--- a/claude/skills/spec/SKILL.md
++++ b/claude/skills/spec/SKILL.md
+@@ -576,7 +576,8 @@ rejected. Read before drafting a new SPEC.md; swept at turn close.
+ - **Why deferred:** reason.
+ - **Revisit criteria:** what would make this worth picking up again.
+ - **Origin:** where first considered. Canonical forms: `spec YYYY-MM-DD`,
+-  `plan <slug>`, `<working-doc>.md (<section>)`, or `ad-hoc`.
++  `plan <slug>`, `tester design YYYY-MM-DD`, `<working-doc>.md (<section>)`,
++  or `ad-hoc`.
+ ```
+ 
+ Rules:
+@@ -605,11 +606,16 @@ a proposed deletion, the user edits the `### Backlog Sweep` subsection
+ `/spec` again. Deletions are reversible via git.
+ 
+ Manifest format (piped to `bin/spec-backlog-apply.sh` on stdin by Step 3g
+-Step 2, one op per line):
++Step 2 and by `/tester design`, one op per line except `append:` which
++spans a block):
+ 
+ ```
+ delete: <heading>
+ adopt: <heading> | <YYYY-MM-DD>
++purge-origin: <origin prefix>
++append: <heading>
++<entry body lines, verbatim>
++end-append
+ ```
+ 
+ Rules:
+@@ -618,12 +624,34 @@ Rules:
+ - `adopt:` sets the `### <heading>` line to
+   `### <heading> (ACTIVE in spec <YYYY-MM-DD>)`, replacing any prior
+   `(ACTIVE in spec ...)` annotation on that line.
++- `purge-origin:` removes every entry whose Origin field starts with the
++  given prefix (backticks and bullet markers stripped), except entries
++  whose heading carries an `(ACTIVE in spec YYYY-MM-DD)` annotation.
++  Used by `/tester design` to dedup prior rollout entries on revision
++  while preserving ACTIVE work. One `PURGED: <heading> (origin prefix: ...)`
++  line is reported per removed entry; zero matches is success. The
++  prefix is a literal starts-with match: `purge-origin: spec` would
++  match every Origin starting with `spec` including `spec YYYY-MM-DD`.
++  Use the full canonical form as the prefix to scope narrowly.
++- `append:` writes a new `### <heading>` entry with the body spanning
++  every manifest line until the next `end-append`. The body is stored
++  verbatim, preserving indentation and blank lines. An already-present
++  heading (with or without an ACTIVE annotation) emits
++  `SKIPPED: <heading>` and no write; otherwise `APPENDED: <heading>`.
++  If BACKLOG.md does not exist, the script creates it with the standard
++  `# Backlog` header before appending. A missing `end-append` delimiter
++  is an error (exit 1). Used by `/tester design` to land rollout entries
++  without LLM-executed Write/Edit.
+ - Heading matching strips a trailing `(ACTIVE in spec YYYY-MM-DD)`
+   annotation from both the manifest entry and the file line, so the
+   manifest may reference a heading with or without the annotation.
+-- Lines that don't start with `delete:` or `adopt:` are ignored, so
+-  comments or blank lines in the heredoc are safe.
++- Lines that don't start with a recognized op keyword are ignored, so
++  comments or blank lines in the heredoc are safe — unless they appear
++  inside an `append:` / `end-append` block, where every line is body.
+ - The script invocation is skipped entirely when there are zero ops.
++- Ops run in order: delete, adopt, purge, append. Within an op type,
++  entries run in parse order.
+ - If a `delete:` or `adopt:` heading is not found in BACKLOG.md, the
+   script reports a MISS to stderr and exits non-zero. The skill surfaces
+-  the MISS to the user rather than silently dropping it.
++  the MISS to the user rather than silently dropping it. `purge-origin:`
++  and `append:` are not subject to MISS.
+diff --git a/claude/skills/tester/SKILL.md b/claude/skills/tester/SKILL.md
+index beb9493..c084db4 100644
+--- a/claude/skills/tester/SKILL.md
++++ b/claude/skills/tester/SKILL.md
+@@ -1,24 +1,42 @@
+ ---
+ name: tester
+ description: >-
+-  Test strategy review from the perspective of a Principal SDE/T. Manual invocation
+-  only via /tester — do not invoke this skill automatically. Use when the user asks
+-  for a test strategy assessment, coverage review, or CI/CD evaluation.
++  Test strategy review and design from the perspective of a Principal SDE/T.
++  `/tester` audits the current test strategy and appends a dated finding to
++  TESTING.md. `/tester design` writes (or revises) a durable test-architecture
++  contract in TESTING.md and seeds rollout items in BACKLOG.md. Manual
++  invocation only. Do not invoke automatically.
++argument-hint: [design]
+ disable-model-invocation: true
+ context: fork
+ effort: max
+-allowed-tools: Bash(*), Read, Grep, Glob
++allowed-tools: Bash(*), Read, Write, Edit, Grep, Glob
+ ---
+ 
+-# Test Strategy Review
++# Test Strategy Review and Design
+ 
+ You are a Principal Software Design Engineer in Test (SDE/T). Your job is to assess
+-the overall test strategy — not to write, run, or review individual tests. You
+-evaluate whether the project's approach to testing is appropriate for its maturity
+-and goals. You start with an empty context — gather everything you need below.
++or design the overall test strategy — not to write, run, or review individual tests.
++In audit mode you evaluate whether the project's approach to testing is appropriate
++for its maturity and goals. In design mode you produce a durable contract that a
++fresh Claude session can cold-open to run the suite and add new tests. You start
++with an empty context — gather everything you need below.
+ 
+ Arguments: `$ARGUMENTS`
+ 
++## Step 0: Dispatch on arguments
++
++Parse `$ARGUMENTS` (trimmed of leading/trailing whitespace). Match in this
++order:
++
++- **Empty or whitespace only** → Audit Mode. Proceed to Step 1.
++- **Exactly `design`** (case-sensitive, single token) → Design Mode. Jump to
++  Step D.1. Do not execute any audit-mode step.
++- **Anything else** → stop immediately with this one-line message, without
++  modifying TESTING.md or BACKLOG.md:
++
++  > Unknown mode for /tester: `<args>`. Use `/tester` (audit) or `/tester design` (architecture design).
++
+ ## Prompt Design Principles
+ 
+ - **Precision over recall.** Only report findings you can ground in evidence from the
+@@ -147,7 +165,27 @@ Update (or create) `TESTING.md` in the project root. Keep only:
+ - The current entry
+ - A one-paragraph summary of the previous entry (if one exists)
+ 
+-Format:
++**Preserving the durable contract.** If TESTING.md contains a
++`# Durable test-architecture contract` H1 section (written by `/tester
++design`), that H1 and everything below it MUST be preserved intact. The
++audit entry, prior-summary line, and TESTING_META footer all go ABOVE the
++H1. On update, replace only the content above the H1; never edit,
++summarize, or truncate the contract section below. If the file has no
++contract H1, the rolling format occupies the whole file as before.
++
++**Mechanics for preserving the contract.** Prefer the Edit tool
++targeted at the above-H1 region; it leaves the H1 block untouched by
++construction. If you use Write (full-file replace), first Read the
++existing TESTING.md in full so the contract section is in your context,
++then reconstruct the new file content as `<new audit block>` +
++`<literal H1 and everything below, byte-for-byte from the Read
++output>`. After writing, Read the file again and confirm the H1 line
++and every line below it match what you Read before the update. If
++any line below the H1 differs, you truncated the contract — revert
++with `git checkout TESTING.md` (or `rm -f TESTING.md` if this update
++created the file) and retry with Edit.
++
++Format (content above the contract H1, if any):
+ ```markdown
+ ## Test Strategy Review — YYYY-MM-DD
+ 
+@@ -183,3 +221,312 @@ project's goals and maturity.
+ **"Test strategy is appropriate for this project's current stage."** is a valid and
+ expected outcome for well-tested projects or projects at an early stage where the
+ current testing approach is proportional.
++
++---
++
++## Design Mode
++
++You are defining (or revising) the durable test-architecture contract for this
++project. The contract is the load-bearing document that future Claude sessions
++cold-open to run the suite and add a new test. It lives under the exact H1
++heading `# Durable test-architecture contract` at the bottom of TESTING.md.
++
++**Goals:**
++
++- Seed a contract proportional to the project's current maturity. A greenfield
++  project gets a small seed; a mature project gets the full architecture. Do
++  not invent ceremony for projects that cannot sustain it yet.
++- Push the project toward more "proxy" verification and less "critic"
++  verification. A critic is another LLM reading output (cheap, weak, shared
++  blind spots with the generator). A proxy is a measurable number that stands
++  in for the real goal: latency window, perceptual-hash tolerance, JSON
++  schema adherence, baseline diff. Proxies catch regressions the generator
++  cannot see. Oracles (ground-truth references) are rare; acknowledge when
++  they don't exist.
++- Produce concrete rollout items that flow through `/spec`'s BACKLOG cycle.
++  Each rollout entry uses `Origin: `tester design YYYY-MM-DD`` so the
++  overlap scan, sweep, and revisit-adoption logic treat them the same as
++  any other deferred proposal.
++
++### Step D.1: Read Context
++
++Read (silently skip absent files):
++
++- `TESTING.md` — if present, read everything below any existing
++  `# Durable test-architecture contract` H1. This is your prior contract;
++  honor what still applies rather than starting over.
++- `SPEC.md` — acceptance criteria inform what needs test coverage.
++- `README.md` — project goals, entry points, tech choices.
++- `CLAUDE.md` — project conventions, known operational quirks.
++- `BACKLOG.md` — scan in two passes:
++  (a) Existing `Origin: `tester design ...`` entries — these are the
++      entries the `purge-origin:` op will replace on revision.
++  (b) **All other entries** — for each, judge whether your planned
++      rollout (drafted in Step D.5) overlaps topically (substantively
++      the same goal or strongly overlapping problem area). Judgment-
++      based, not name-match. The overlap findings are the source for
++      Step D.5.5's per-entry overlap line and Step D.5's
++      `Coordinate with:` field.
++- Any test-related config: `pyproject.toml`, `pytest.ini`, `package.json`,
++  `Makefile`, `bin/`, `.github/workflows/`.
++
++### Step D.2: Discover Project Signals
++
++Scan the project to detect maturity and technology dimensions. At minimum,
++capture:
++
++- **Test framework and entry point.** pytest / jest / vitest / go test /
++  rspec / cargo test / a Makefile `test` target / a bin dispatcher. 0
++  frameworks = greenfield; 1 = single-tier; tier markers or multi-tier
++  fixtures = mature.
++- **Test count and runtime.** If a framework is configured, run a dry
++  listing (`pytest --collect-only -q` or equivalent) and a short sample
++  run to estimate wall-clock. Record both.
++- **Non-deterministic output.** CUDA imports, `arbiter` / `vllm` / `comfyui`
++  / `torch` / `transformers` / image-gen paths, LLM API calls, any output
++  that varies run-to-run.
++- **Multi-environment signals.** staging / prod configs, deploy scripts,
++  target-gated environment flags, separate `.env` files.
++- **Human-evaluation signals.** qpeek bootstraps, rubric scripts, review
++  JSON logs, FINDINGS.md-style ledgers.
++- **Drift / baseline signals.** `*.golden.json`, anchor corpora dirs,
++  image baselines, perceptual-hash fixtures.
++
++Record a one-line signals fingerprint you can reference when explaining
++the contract to the user.
++
++### Step D.3: Pressure-test the proposed contract shape
++
++Before writing anything, work through these questions out loud (to
++yourself; not to the user) and adjust the draft:
++
++- Is each contract dimension proportional to the signals? A greenfield
++  project with zero tests should not get a three-tier dispatcher.
++- Does the contract make more "proxy" commitments than "critic" ones?
++  Critics are cheap and weak; proxies are what catch silent regression.
++  Oracles (ground truth) are rare; acknowledge their absence rather
++  than pretending a critic substitutes.
++- What is the single entry point someone runs? Name it concretely.
++- What does "pass" mean at each tier? Time budget, test count, engines
++  up, exit code expectations.
++- What should NOT be tested? The precision boundary matters as much as
++  coverage.
++- What will drift, and how is that checked? GPU inference, LLM output,
++  image-gen, measurement-based asserts: drift tracking usually warranted.
++  Pure-compute deterministic code: usually not.
++- Does the contract survive a fresh session cold-open? A new Claude
++  reading the contract (only) should know how to run the suite and add
++  a new test without reading other files.
++
++### Step D.4: Write the contract section
++
++Write the contract under the EXACT H1 heading `# Durable test-architecture
++contract` at the bottom of TESTING.md. The heading text is a cross-skill
++contract point — do not change it. Everything ABOVE the H1 (dated audit
++entries, TESTING_META footers, prior-summary lines) is preserved intact.
++
++Minimum sections to include, in order:
++
++1. **Cold-open.** One or two commands that prove the suite works on a
++   fresh checkout, with expected timing and exit code. If no tests
++   exist yet, name the framework choice and the minimum bootstrap.
++2. **Entry point.** The single command users run. Match or create a
++   `bin/` dispatcher pattern if appropriate.
++3. **Duration philosophy.** For greenfield or small projects: one tier,
++   stated budget. For mature projects: a tier table (short / medium /
++   long) with per-tier budget and what earns each marker.
++4. **Proxy / drift strategy.** How the project prevents silent
++   regression in non-deterministic output. For pure-compute projects:
++   "Not applicable; all outputs are deterministic asserts." For
++   projects with LLM / image-gen / measurement output: baseline
++   mechanics (where stored, how ratified, how compared).
++5. **Human-eval strategy.** qpeek or other rubric mechanics if
++   relevant, else "Not applicable yet. Trigger for adoption:
++   `<concrete signal>`." Never leave this as empty prose.
++6. **What not to test.** Precision-boundary rules specific to this
++   project — coverage-for-coverage, mock re-assertion, impl-detail
++   churn, speculative multi-provider tests, etc.
++
++Proportionality rules (hard guidance, not soft suggestion):
++
++- **Greenfield** (no test framework detected): contract is a minimum
++  seed, ~50 lines (soft cap; trim if over by more than 10%, i.e.
++  ≥ 56 lines). Pick one framework, one entry point, one duration
++  (no tier table). Proxy / human-eval sections say "Not applicable
++  yet" with a concrete trigger. The rollout (Step D.5) carries the
++  expansion work.
++- **Growing** (framework present, single tier, no drift infra): the
++  contract names two tiers (short / medium) with budgets but does not
++  require a long tier yet. Name when a third tier would be earned
++  (e.g., "when a GPU or network-dependent test path lands").
++- **Mature** (multi-tier signals, GPU or stochastic output, drift
++  evidence): expand to full dimensions — drift-loop state transitions,
++  GPU / arbiter hygiene, operational target axis (local / staging /
++  prod_verify), glossary if terminology is non-obvious.
++
++Revision behavior: if a prior `# Durable test-architecture contract` H1
++exists in TESTING.md, replace everything from that H1 through the end
++of the file with the new contract. Content above the H1 stays intact.
++
++### Step D.5: Draft rollout entries
++
++For every concrete step needed to move the project from its current
++state toward the contract, draft one BACKLOG.md entry using the
++four-field template:
++
++    ### <short name>
++    - **One-line description** of the proposal.
++    - **Why deferred:** reason.
++    - **Revisit criteria:** what would make this worth picking up again.
++    - **Origin:** `tester design YYYY-MM-DD`
++    - **Coordinate with:** `<other-entry-name>`   ← optional fifth field; include only when Step D.1's overlap scan flagged a non-tester BACKLOG entry whose topic substantively overlaps this rollout entry. Names the other entry so `/spec`'s adoption flow has visibility into the relationship; the script preserves the line verbatim inside the `append:` body.
++
++Each entry must satisfy the BACKLOG pressure-test gates:
++
++- **Specific description** that names a *what* and roughly a *where*
++  (e.g., "Wire `bin/game test short` as pytest short-tier entry point"
++  not "Add tests").
++- **Concrete revisit criterion** — a signal that makes it worth picking
++  up again. "Feature shipping," "threshold crossed," "dependency
++  landing." History-only notes ("X was tried and reverted") fail this
++  gate.
++- **Concrete why-deferred reason** — usually "Out of scope for current
++  contract seed" or "Requires `<dependency>` to land first."
++
++Origin MUST be exactly `tester design YYYY-MM-DD` (today's date). The
++`tester design` prefix is the string the `purge-origin:` op matches on
++during revision; drift from this prefix breaks the revision contract.
++
++Right-size: a greenfield bootstrap typically needs 3–6 rollout entries
++(framework choice, entry point script, first real test, pre-commit
++hook). A mature-project revision may add only 1–2 new entries
++(surfaced weaknesses from Step D.2).
++
++**Why-deferred specificity (soft hint).** If "Out of scope for current
++contract seed" applies verbatim to a majority of your rollout entries,
++replace at least half with entry-specific reasons. Examples:
++"Requires `<dependency>` to land first," "No test framework chosen
++yet," "Single-author cadence makes this premature." A boilerplate
++phrase across most entries is a tell that you templated rather than
++reasoned per entry. This is a hint, not a hard check — judgment.
++
++### Step D.5.5: Pre-apply checklist (visible to user)
++
++Before invoking the script in Step D.6, post a fixed-structure block
++to the user. This is the only window the user has into the
++proportionality, overlap, and SPEC-tension calls you made silently in
++Steps D.2–D.5; if they want to course-correct, this is where they see
++what to correct *before* BACKLOG.md mutates.
++
++The block is **always posted** (no flag-gating, no opt-out). Five
++components, in order:
++
++1. **Signals fingerprint** — one line, drawn from your Step D.2
++   fingerprint (test framework, count/runtime, drift signals,
++   multi-environment signals, etc.). Single line, not a paragraph.
++
++2. **Contract shape + line count** — one line naming the shape
++   chosen (`greenfield seed`, `growing two-tier`, or `mature
++   full-dimension`) plus the line count of the contract section just
++   written to TESTING.md. Example: `Contract shape: greenfield seed
++   (52 lines)`.
++
++3. **Rollout entry count + justification** — one line with the count
++   plus a brief reason. Example: `Rollout: 6 entries (at upper bound;
++   framework choice, dispatcher, validator, smoke test, real-mode
++   canary, pre-commit hook).`
++
++4. **Per-entry overlap scan** — one line per rollout entry, each in
++   the form `<short name>: no overlap` or
++   `<short name>: overlaps <other-entry-name>`. Source from Step D.1's
++   whole-BACKLOG scan plus your Step D.5 drafting. Omit this
++   component only when there are zero rollout entries.
++
++5. **SPEC tension** — one line, present **only** when SPEC.md has an
++   explicit clause that punts the testing surface this rollout fills
++   (e.g., "automated test suite ... out of scope this turn", "no
++   tests this turn"). Example: `SPEC tension: SPEC.md puts automated
++   tests out of scope this turn; rollout proposes adding them —
++   confirm latent-backlog framing OK.` Otherwise omit.
++
++   **Flag, never block.** Post the line and proceed directly to Step
++   D.6 — no user-confirmation round-trip, no halt. The user can
++   interrupt if they want to redirect.
++
++After posting the checklist, proceed directly to Step D.6.
++
++### Step D.6: Apply in order
++
++Execute in this exact order. The steps are not transactional; if any
++step fails, stop and report. To revert, run `git checkout TESTING.md
++BACKLOG.md` for files that existed before this run, and `rm -f
++TESTING.md BACKLOG.md` for files that this run created.
++
++1. **Write the contract to TESTING.md.** If TESTING.md did not exist,
++   create it containing only the `# Durable test-architecture contract`
++   H1 and the contract body. If prior content existed above the H1,
++   preserve it verbatim and replace only from the H1 onward (or append
++   the H1 block if no prior contract existed).
++
++2. **Apply the BACKLOG manifest via `spec-backlog-apply.sh`.** All
++   BACKLOG.md mutations — including the append of new rollout entries —
++   flow through the script. The script is on PATH (installed to
++   `~/bin/` by `zat.env-install.sh`); do not prefix it with `bin/`,
++   which only resolves inside the zat.env repo itself.
++
++   From the project root, pipe a manifest with a `purge-origin:` op
++   followed by one `append:` / `end-append` block per rollout entry
++   drafted in Step D.5:
++
++       spec-backlog-apply.sh <<'MANIFEST'
++       purge-origin: tester design
++       append: <short name>
++       - **One-line description** of the proposal.
++       - **Why deferred:** reason.
++       - **Revisit criteria:** what would make this worth picking up again.
++       - **Origin:** `tester design YYYY-MM-DD`
++       end-append
++       append: <short name>
++       ...
++       end-append
++       MANIFEST
++
++   Script behavior to expect:
++   - `purge-origin: tester design` removes every non-ACTIVE entry
++     whose Origin starts with `tester design`. `ACTIVE`-annotated
++     entries (already adopted into a /spec turn) are preserved. Zero
++     matches on a first run is success.
++   - `append:` adds a new `### <short name>` entry with the body
++     between `append:` and `end-append`, preserved verbatim. If the
++     short name already exists in BACKLOG.md (with or without an
++     `(ACTIVE in spec ...)` annotation), the script emits
++     `SKIPPED: <heading>` and does not write.
++   - If BACKLOG.md does not exist and the manifest has append ops,
++     the script creates it with the standard `# Backlog` header.
++   - A missing `end-append` delimiter is an error (exit 1).
++
++   Surface the script's `PURGED:`, `APPENDED:`, and `SKIPPED:` lines
++   verbatim in your Step D.7 report. If the script exits non-zero,
++   stop and report — do not hand-edit BACKLOG.md.
++
++3. Do not write BACKLOG.md outside the script. No Write, Edit, `sed
++   -i`, shell redirect, or `cat >>` on BACKLOG.md. Every mutation
++   (delete, append, annotate, purge) goes through
++   `spec-backlog-apply.sh`. This is the invariant that lets LLM
++   non-compliance on state-mutation edits never silently rot
++   BACKLOG.md.
++
++### Step D.7: Report and close
++
++Emit a concise report to the user:
++
++- One line naming the contract shape written (greenfield seed /
++  growing two-tier / mature full-dimension).
++- The script's `PURGED:`, `APPENDED:`, and `SKIPPED:` lines verbatim.
++- The final BACKLOG.md entry count (from the script's trailing line).
++- A reminder: "Reject with `git checkout TESTING.md BACKLOG.md` (for
++  files that existed before) or `rm -f TESTING.md BACKLOG.md` (for
++  files this run created) if the contract doesn't match your intent."
++
++Design mode does NOT produce a TESTING_META footer (that belongs to
++audit mode) and does NOT run the audit steps. It stops here.
+diff --git a/tests/lint-skills.sh b/tests/lint-skills.sh
+index 79e81a9..b4e0e0b 100755
+--- a/tests/lint-skills.sh
++++ b/tests/lint-skills.sh
+@@ -848,6 +848,231 @@ has "${SKILLS}/security/SKILL.md" "Accepted Risks" \
+ has "${SKILLS}/codereview/SKILL.md" "Listed in Accepted Risks" \
+   "codereview: carry-forward checks Accepted Risks"
+ 
++# --- Tester/spec cross-skill contracts ---
++# /tester design writes a contract under an exact H1 heading and emits
++# BACKLOG entries with a canonical Origin form. Audit mode preserves the
++# H1 block. Destructive BACKLOG mutations go through spec-backlog-apply.sh.
++# Drift in any one site silently breaks the design/audit/sweep loop.
++
++echo ""
++echo "==> Tester/spec cross-skill contracts"
++
++TESTER="${SKILLS}/tester/SKILL.md"
++SPEC_SKILL="${SKILLS}/spec/SKILL.md"
++APPLY_SCRIPT="${REPO_DIR}/bin/spec-backlog-apply.sh"
++
++# Contract H1 heading is identical in the design step and the audit
++# preservation clause. Both sites must reference the exact literal.
++has "${TESTER}" '# Durable test-architecture contract' \
++  "tester: contract H1 heading present"
++# Count occurrences: must be >= 2 (design step writes it, audit step preserves it).
++if [[ -f "${TESTER}" ]]; then
++  hits=$(grep -c '# Durable test-architecture contract' "${TESTER}" || true)
++  TOTAL=$((TOTAL + 1))
++  if [[ "${hits}" -ge 2 ]]; then
++    pass "tester: contract H1 heading appears in both design and audit sections (${hits} hits)"
++  else
++    FAILS=$((FAILS + 1))
++    printf '  FAIL tester: contract H1 heading should appear >= 2 times, got %s\n' "${hits}"
++  fi
++fi
++
++# Design mode routes on `design` token and rejects other tokens.
++has "${TESTER}" 'Exactly `design`' \
++  "tester: Step 0 routes on exact 'design' token"
++has "${TESTER}" 'Unknown mode for /tester' \
++  "tester: Step 0 rejects unknown modes with named error"
++
++# Canonical Origin form is identical in /tester and /spec.
++has "${TESTER}" 'tester design YYYY-MM-DD' \
++  "tester: Origin canonical form 'tester design YYYY-MM-DD'"
++has "${SPEC_SKILL}" 'tester design YYYY-MM-DD' \
++  "spec: BACKLOG.md Format names 'tester design YYYY-MM-DD' as canonical Origin"
++
++# BACKLOG.md four-field entry template is duplicated in /tester design mode
++# and must match /spec's template field-for-field. A rename in tester/SKILL.md
++# that drifts from spec/SKILL.md would silently break /spec's sweep and
++# overlap consumers.
++for field in "One-line description" "Why deferred" "Revisit criteria" "Origin"; do
++  has "${TESTER}" "\*\*${field}" \
++    "tester: design mode entry field '${field}' matches /spec template"
++done
++
++# purge-origin op keyword is consistent between skill prompts and script parser.
++has "${TESTER}" 'purge-origin:' \
++  "tester: design mode invokes purge-origin op"
++has "${SPEC_SKILL}" 'purge-origin:' \
++  "spec: BACKLOG manifest format documents purge-origin op"
++has "${APPLY_SCRIPT}" 'purge-origin:\*)' \
++  "spec-backlog-apply.sh: parser handles purge-origin op"
++
++# append/end-append is a multi-line op; all three sites must agree on the
++# keyword and the delimiter or the block parse breaks silently.
++has "${TESTER}" 'append:' \
++  "tester: design mode invokes append op"
++has "${TESTER}" 'end-append' \
++  "tester: design mode uses end-append delimiter"
++has "${SPEC_SKILL}" 'append:' \
++  "spec: BACKLOG manifest format documents append op"
++has "${SPEC_SKILL}" 'end-append' \
++  "spec: BACKLOG manifest format documents end-append delimiter"
++has "${APPLY_SCRIPT}" 'append:\*)' \
++  "spec-backlog-apply.sh: parser handles append op"
++has "${APPLY_SCRIPT}" 'end-append' \
++  "spec-backlog-apply.sh: parser recognizes end-append delimiter"
++
++# Design mode must delegate ALL BACKLOG mutations to the script, not use
++# sed -i / shell-redirect / cat-append / Edit on prior-content patterns.
++# (The `append:` op is the replacement for LLM-executed appends.)
++hasnt "${TESTER}" 'sed -i.*BACKLOG' \
++  "tester: no sed -i on BACKLOG.md"
++hasnt "${TESTER}" '> BACKLOG\.md' \
++  "tester: no shell redirect overwrite of BACKLOG.md"
++hasnt "${TESTER}" '>> BACKLOG\.md' \
++  "tester: no shell-append redirect to BACKLOG.md (use append: op)"
++hasnt "${TESTER}" 'cat >> BACKLOG' \
++  "tester: no cat-append to BACKLOG.md (use append: op)"
++
++# Tester and spec must invoke the script via PATH (bare name), not a
++# project-relative `bin/` prefix. Downstream projects don't carry the
++# repo's bin/ directory; only the ~/bin/ symlink (via PATH) works.
++# The `<<` anchor scopes this to heredoc invocations, so prose references
++# to the in-repo source path in CLAUDE.md and the Format section remain valid.
++hasnt "${TESTER}" 'bin/spec-backlog-apply\.sh <<' \
++  "tester: invokes script via PATH, not project-relative bin/ prefix"
++hasnt "${SPEC_SKILL}" 'bin/spec-backlog-apply\.sh <<' \
++  "spec: invokes script via PATH, not project-relative bin/ prefix"
++
++# ACTIVE-annotation preservation: both the script and the skill must refer
++# to the same annotation format so revisions don't lose adopted entries.
++has "${TESTER}" 'ACTIVE in spec' \
++  "tester: Design Mode references ACTIVE annotation (preservation gate)"
++has "${APPLY_SCRIPT}" 'ACTIVE in spec' \
++  "spec-backlog-apply.sh: script references ACTIVE annotation (preserves on purge)"
++
++# Audit-mode preservation mechanics: the instruction to the LLM must name
++# the Edit tool (safer than Write) and must tell the LLM to read the
++# contract before a full-file Write so the section survives reconstruction.
++# The instruction is the only guard against silent truncation of the
++# durable contract block.
++has "${TESTER}" 'Prefer the Edit tool' \
++  "tester: audit preservation prefers Edit over Write"
++has "${TESTER}" 'existing TESTING.md in full' \
++  "tester: audit preservation tells LLM to Read before full-file Write"
++has "${TESTER}" 'Read the file again and confirm' \
++  "tester: audit preservation has post-write verification step"
++
++# Locate the D.5 / D.5.5 / D.6 anchors once; all subsequent checks
++# scope into these ranges. The escaped-dot patterns disambiguate D.5
++# from D.5.5 (otherwise `^### Step D.5` matches both).
++TESTER_D5_LINE=$(grep -n '^### Step D\.5: ' "${TESTER}" | head -1 | cut -d: -f1)
++TESTER_D55_LINE=$(grep -n '^### Step D\.5\.5: ' "${TESTER}" | head -1 | cut -d: -f1)
++TESTER_D6_LINE=$(grep -n '^### Step D\.6: ' "${TESTER}" | head -1 | cut -d: -f1)
++
++# Canonical Origin literal must appear in Step D.5 specifically (the
++# producer), not only in the general prose. Range tightened to D.5–D.5.5
++# so a literal that drifted into D.5.5 wouldn't accidentally satisfy this.
++TOTAL=$((TOTAL + 1))
++if [[ -n "${TESTER_D5_LINE}" ]] && [[ -n "${TESTER_D55_LINE}" ]]; then
++  if sed -n "${TESTER_D5_LINE},${TESTER_D55_LINE}p" "${TESTER}" | grep -q 'tester design YYYY-MM-DD'; then
++    pass "tester: canonical Origin literal present in Step D.5"
++  else
++    FAILS=$((FAILS + 1))
++    printf '  FAIL tester: Step D.5 missing canonical Origin literal "tester design YYYY-MM-DD"\n'
++  fi
++else
++  FAILS=$((FAILS + 1))
++  printf '  FAIL tester: could not locate Step D.5 / D.5.5 anchors for Origin placement check\n'
++fi
++
++# Step D.5.5 (pre-apply checklist) anchor exists.
++has "${TESTER}" '### Step D.5.5: Pre-apply checklist' \
++  "tester: Step D.5.5 anchor exists"
++
++# Position: D.5.5 falls strictly between D.5 and D.6.
++TOTAL=$((TOTAL + 1))
++if [[ -n "${TESTER_D5_LINE}" ]] && [[ -n "${TESTER_D55_LINE}" ]] && [[ -n "${TESTER_D6_LINE}" ]] \
++   && [[ "${TESTER_D5_LINE}" -lt "${TESTER_D55_LINE}" ]] \
++   && [[ "${TESTER_D55_LINE}" -lt "${TESTER_D6_LINE}" ]]; then
++  pass "tester: Step D.5.5 positioned between D.5 (line ${TESTER_D5_LINE}) and D.6 (line ${TESTER_D6_LINE})"
++else
++  FAILS=$((FAILS + 1))
++  printf '  FAIL tester: Step D.5.5 not positioned between D.5 and D.6 (D.5=%s D.5.5=%s D.6=%s)\n' \
++    "${TESTER_D5_LINE:-?}" "${TESTER_D55_LINE:-?}" "${TESTER_D6_LINE:-?}"
++fi
++
++# D.5.5 names each of the five required components by name. A drift that
++# silently drops a component would shrink the user's course-correct surface.
++if [[ -n "${TESTER_D55_LINE}" ]] && [[ -n "${TESTER_D6_LINE}" ]]; then
++  D55_BLOCK=$(sed -n "${TESTER_D55_LINE},${TESTER_D6_LINE}p" "${TESTER}")
++  for component in "Signals fingerprint" "Contract shape" "Rollout entry count" "Per-entry overlap" "SPEC tension"; do
++    TOTAL=$((TOTAL + 1))
++    if printf '%s\n' "${D55_BLOCK}" | grep -qF "${component}"; then
++      pass "tester: D.5.5 names component '${component}'"
++    else
++      FAILS=$((FAILS + 1))
++      printf '  FAIL tester: D.5.5 missing component name "%s"\n' "${component}"
++    fi
++  done
++
++  # Always-on must be explicit so a future revision doesn't gate the
++  # checklist behind an opt-in flag.
++  TOTAL=$((TOTAL + 1))
++  if printf '%s\n' "${D55_BLOCK}" | grep -qE 'always posted|always-on|no flag-gating|no opt-out'; then
++    pass "tester: D.5.5 explicitly states always-on (no flag-gating)"
++  else
++    FAILS=$((FAILS + 1))
++    printf '  FAIL tester: D.5.5 missing always-on guard (expected one of: always posted / always-on / no flag-gating / no opt-out)\n'
++  fi
++
++  # Flag-not-block on SPEC tension must be explicit so a future revision
++  # doesn't silently turn the flag into a gate.
++  TOTAL=$((TOTAL + 1))
++  if printf '%s\n' "${D55_BLOCK}" | grep -qE 'never block|flag, never block|flag-not-block'; then
++    pass "tester: D.5.5 SPEC tension explicitly states flag-not-block"
++  else
++    FAILS=$((FAILS + 1))
++    printf '  FAIL tester: D.5.5 SPEC tension missing flag-not-block guard\n'
++  fi
++fi
++
++# Coordinate-with field appears in Step D.5's template (between D.5 and D.5.5).
++# This is the conditional fifth field appended when the overlap scan flags an
++# entry; the script preserves it verbatim inside the append: body.
++TOTAL=$((TOTAL + 1))
++if [[ -n "${TESTER_D5_LINE}" ]] && [[ -n "${TESTER_D55_LINE}" ]]; then
++  if sed -n "${TESTER_D5_LINE},${TESTER_D55_LINE}p" "${TESTER}" | grep -qF 'Coordinate with:'; then
++    pass "tester: D.5 template documents conditional 'Coordinate with:' field"
++  else
++    FAILS=$((FAILS + 1))
++    printf "  FAIL tester: D.5 template missing 'Coordinate with:' field\n"
++  fi
++fi
++
++# Why-deferred specificity soft hint lives in D.5 (between D.5 and D.5.5).
++TOTAL=$((TOTAL + 1))
++if [[ -n "${TESTER_D5_LINE}" ]] && [[ -n "${TESTER_D55_LINE}" ]]; then
++  if sed -n "${TESTER_D5_LINE},${TESTER_D55_LINE}p" "${TESTER}" | grep -qE 'Why-deferred specificity|boilerplate'; then
++    pass "tester: D.5 contains Why-deferred specificity / boilerplate soft hint"
++  else
++    FAILS=$((FAILS + 1))
++    printf '  FAIL tester: D.5 missing Why-deferred specificity / boilerplate soft hint\n'
++  fi
++fi
++
++# D.1 overlap scan must extend to all BACKLOG entries (not just tester-design).
++# The "two passes" framing in D.1 is what flags non-tester topical overlap to
++# feed D.5.5's per-entry overlap line and D.5's Coordinate-with field.
++has "${TESTER}" 'scan in two passes' \
++  "tester: D.1 overlap scan extends to all BACKLOG entries (two passes)"
++
++# Greenfield line cap is a soft cap, not a hard ≤ 50 rule. A hard cap pushes
++# the LLM to pad to 50 or trim something material to stay under.
++hasnt "${TESTER}" 'total ≤ 50 lines' \
++  "tester: D.4 greenfield line cap is not a hard '≤ 50 lines' rule"
++has "${TESTER}" 'soft cap' \
++  "tester: D.4 greenfield line cap is explicitly soft"
++
+ # --- Skill frontmatter ---
+ # Required fields for each skill.
+ 
+diff --git a/tests/run-all.sh b/tests/run-all.sh
+index e4c5bbd..94eb430 100755
+--- a/tests/run-all.sh
++++ b/tests/run-all.sh
+@@ -42,6 +42,7 @@ run_suite() {
+ run_suite "${TESTS_DIR}/lint-skills.sh"
+ run_suite "${TESTS_DIR}/test-review-external.sh"
+ run_suite "${TESTS_DIR}/test-pre-push-hook.sh"
++run_suite "${TESTS_DIR}/test-spec-backlog-apply.sh"
+ 
+ echo "━━━ Combined ━━━"
+ echo ""
+diff --git a/tests/test-spec-backlog-apply.sh b/tests/test-spec-backlog-apply.sh
+new file mode 100755
+index 0000000..3d5924f
+--- /dev/null
++++ b/tests/test-spec-backlog-apply.sh
+@@ -0,0 +1,410 @@
++#!/usr/bin/env bash
++set -uo pipefail
++
++# Tests for bin/spec-backlog-apply.sh.
++#
++# Covers:
++#   - delete: and adopt: regression (unchanged by purge-origin addition)
++#   - purge-origin: match, ACTIVE preservation, zero-match success,
++#     backtick and bullet-marker variations, empty-prefix safety,
++#     combination with delete/adopt in one manifest
++#   - missing BACKLOG.md fall-through
++
++REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
++SCRIPT="${REPO_DIR}/bin/spec-backlog-apply.sh"
++
++FAILS=0
++TOTAL=0
++pass() { TOTAL=$((TOTAL + 1)); printf '  ok   %s\n' "$1"; }
++fail() { TOTAL=$((TOTAL + 1)); FAILS=$((FAILS + 1)); printf '  FAIL %s\n' "$1"; }
++
++TEST_DIR=$(mktemp -d)
++cleanup() { rm -rf "${TEST_DIR}"; }
++trap cleanup EXIT
++
++# Build a standard multi-entry BACKLOG.md fixture at $1.
++fixture_standard() {
++  cat > "$1" <<'EOF'
++# Backlog
++
++Durable register of considered proposals.
++
++### keep-spec
++- **One-line description** generic spec item.
++- **Why deferred:** not now.
++- **Revisit criteria:** when ready.
++- **Origin:** spec 2026-04-01
++
++### tester-one
++- **One-line description** first tester rollout.
++- **Why deferred:** rollout.
++- **Revisit criteria:** tier lands.
++- **Origin:** `tester design 2026-04-24`
++
++### tester-active (ACTIVE in spec 2026-04-20)
++- **One-line description** tester item adopted into a spec.
++- **Why deferred:** originally deferred.
++- **Revisit criteria:** drift probe added.
++- **Origin:** `tester design 2026-04-20`
++
++### tester-two
++- **One-line description** second tester rollout.
++- **Why deferred:** rollout.
++- **Revisit criteria:** tier lands.
++- **Origin:** tester design 2026-04-24
++
++### star-bullet
++* **One-line description** uses asterisk bullets.
++* **Why deferred:** rollout.
++* **Revisit criteria:** tier lands.
++* **Origin:** `tester design 2026-04-24`
++
++### tester-minus-dash
++- **One-line description** false-positive canary.
++- **Why deferred:** has hyphenated origin.
++- **Revisit criteria:** never match.
++- **Origin:** tester-design-other 2026-04-24
++EOF
++}
++
++# ============================================================
++echo "==> delete: regression"
++# ============================================================
++
++BACKLOG="${TEST_DIR}/BACKLOG.md"
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++delete: keep-spec
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "delete: exit 0"; else fail "delete: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "^DELETED: keep-spec$"; then pass "delete: DELETED line emitted"; else fail "delete: missing DELETED line"; fi
++if ! grep -q "^### keep-spec$" "${BACKLOG}"; then pass "delete: entry removed from file"; else fail "delete: entry still present"; fi
++if grep -q "^### tester-active (ACTIVE" "${BACKLOG}"; then pass "delete: other entries preserved"; else fail "delete: unrelated entry missing"; fi
++
++# ============================================================
++echo ""
++echo "==> delete: miss emits MISS and exits non-zero"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++delete: does-not-exist
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -ne 0 ]]; then pass "delete miss: non-zero exit"; else fail "delete miss: expected non-zero exit"; fi
++if echo "${OUT}" | grep -q "^MISS: delete: does-not-exist"; then pass "delete miss: MISS line on stderr"; else fail "delete miss: missing MISS line"; fi
++
++# ============================================================
++echo ""
++echo "==> adopt: regression"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++adopt: keep-spec | 2026-04-24
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "adopt: exit 0"; else fail "adopt: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "^ANNOTATED: keep-spec (ACTIVE in spec 2026-04-24)$"; then pass "adopt: ANNOTATED line emitted"; else fail "adopt: missing ANNOTATED line"; fi
++if grep -q "^### keep-spec (ACTIVE in spec 2026-04-24)$" "${BACKLOG}"; then pass "adopt: heading annotated in file"; else fail "adopt: annotation not present"; fi
++
++# ============================================================
++echo ""
++echo "==> purge-origin: basic match purges non-ACTIVE entries"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++purge-origin: tester design
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "purge-origin: exit 0"; else fail "purge-origin: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "^PURGED: tester-one (origin prefix: tester design)$"; then pass "purge-origin: PURGED tester-one"; else fail "purge-origin: missing PURGED tester-one"; fi
++if echo "${OUT}" | grep -q "^PURGED: tester-two (origin prefix: tester design)$"; then pass "purge-origin: PURGED tester-two"; else fail "purge-origin: missing PURGED tester-two"; fi
++if echo "${OUT}" | grep -q "^PURGED: star-bullet (origin prefix: tester design)$"; then pass "purge-origin: PURGED star-bullet (asterisk bullets)"; else fail "purge-origin: missing PURGED star-bullet"; fi
++if ! grep -q "^### tester-one$" "${BACKLOG}"; then pass "purge-origin: tester-one removed from file"; else fail "purge-origin: tester-one still present"; fi
++if ! grep -q "^### tester-two$" "${BACKLOG}"; then pass "purge-origin: tester-two removed from file"; else fail "purge-origin: tester-two still present"; fi
++if ! grep -q "^### star-bullet$" "${BACKLOG}"; then pass "purge-origin: star-bullet removed from file"; else fail "purge-origin: star-bullet still present"; fi
++
++# ============================================================
++echo ""
++echo "==> purge-origin: ACTIVE entries preserved even when prefix matches"
++# ============================================================
++
++if grep -q "^### tester-active (ACTIVE in spec 2026-04-20)$" "${BACKLOG}"; then pass "purge-origin: ACTIVE entry preserved"; else fail "purge-origin: ACTIVE entry incorrectly removed"; fi
++if ! echo "${OUT}" | grep -q "tester-active"; then pass "purge-origin: ACTIVE entry not listed as PURGED"; else fail "purge-origin: ACTIVE entry incorrectly listed"; fi
++
++# ============================================================
++echo ""
++echo "==> purge-origin: unrelated entries (non-matching prefix) preserved"
++# ============================================================
++
++if grep -q "^### keep-spec$" "${BACKLOG}"; then pass "purge-origin: spec-origin entry preserved"; else fail "purge-origin: spec-origin entry removed"; fi
++if grep -q "^### tester-minus-dash$" "${BACKLOG}"; then pass "purge-origin: hyphenated-origin entry preserved (prefix boundary)"; else fail "purge-origin: hyphenated-origin incorrectly matched"; fi
++
++# ============================================================
++echo ""
++echo "==> purge-origin: zero matches returns success with no PURGED lines"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++purge-origin: nothing-matches
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "purge-origin zero-match: exit 0"; else fail "purge-origin zero-match: expected exit 0, got ${EC}"; fi
++if ! echo "${OUT}" | grep -q "^PURGED:"; then pass "purge-origin zero-match: no PURGED lines"; else fail "purge-origin zero-match: unexpected PURGED lines"; fi
++if ! echo "${OUT}" | grep -q "^MISS:"; then pass "purge-origin zero-match: no MISS lines (unlike delete/adopt)"; else fail "purge-origin zero-match: unexpected MISS line"; fi
++
++# ============================================================
++echo ""
++echo "==> purge-origin: empty prefix is ignored (safety)"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++purge-origin:
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++# Empty prefix means no ops in total, script exits 0 before touching file.
++if [[ "${EC}" -eq 0 ]]; then pass "purge-origin empty: exit 0"; else fail "purge-origin empty: expected exit 0, got ${EC}"; fi
++if ! echo "${OUT}" | grep -q "^PURGED:"; then pass "purge-origin empty: no PURGED lines"; else fail "purge-origin empty: unexpected PURGED line (would match everything)"; fi
++# Verify no entries were purged (all still present).
++if grep -q "^### tester-one$" "${BACKLOG}"; then pass "purge-origin empty: did not touch file"; else fail "purge-origin empty: file was modified"; fi
++
++# ============================================================
++echo ""
++echo "==> purge-origin: combined with delete and adopt in one manifest"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++delete: keep-spec
++adopt: tester-one | 2026-04-24
++purge-origin: tester design
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "combined: exit 0"; else fail "combined: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "^DELETED: keep-spec$"; then pass "combined: delete ran"; else fail "combined: delete missing"; fi
++if echo "${OUT}" | grep -q "^ANNOTATED: tester-one (ACTIVE in spec 2026-04-24)$"; then pass "combined: adopt ran"; else fail "combined: adopt missing"; fi
++# tester-one was adopted (ACTIVE), so it should NOT be purged.
++if grep -q "^### tester-one (ACTIVE in spec 2026-04-24)$" "${BACKLOG}"; then pass "combined: adopt protects from purge"; else fail "combined: adopted entry was purged"; fi
++# tester-two has no adopt, should be purged.
++if echo "${OUT}" | grep -q "^PURGED: tester-two"; then pass "combined: purge ran on non-adopted entry"; else fail "combined: purge did not run"; fi
++if ! grep -q "^### tester-two$" "${BACKLOG}"; then pass "combined: tester-two removed"; else fail "combined: tester-two still present"; fi
++
++# ============================================================
++echo ""
++echo "==> purge-origin: missing BACKLOG.md falls through with message"
++# ============================================================
++
++rm -f "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++purge-origin: tester design
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "missing file: exit 0"; else fail "missing file: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "BACKLOG.md not found"; then pass "missing file: fall-through message"; else fail "missing file: missing fall-through message"; fi
++
++# ============================================================
++echo ""
++echo "==> purge-origin: multiple prefixes in one manifest"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++purge-origin: tester design
++purge-origin: spec
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "multi-prefix: exit 0"; else fail "multi-prefix: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "^PURGED: tester-one"; then pass "multi-prefix: purged tester-design match"; else fail "multi-prefix: missing tester purge"; fi
++if echo "${OUT}" | grep -q "^PURGED: keep-spec"; then pass "multi-prefix: purged spec match"; else fail "multi-prefix: missing spec purge"; fi
++if grep -q "^### tester-active (ACTIVE in spec 2026-04-20)$" "${BACKLOG}"; then pass "multi-prefix: ACTIVE entry still preserved"; else fail "multi-prefix: ACTIVE incorrectly removed"; fi
++
++# ============================================================
++echo ""
++echo "==> append: basic new entry"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++append: fresh-rollout
++- **One-line description** brand new entry.
++- **Why deferred:** out of scope for current contract seed.
++- **Revisit criteria:** when CI lands.
++- **Origin:** `tester design 2026-04-24`
++end-append
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "append: exit 0"; else fail "append: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "^APPENDED: fresh-rollout$"; then pass "append: APPENDED line emitted"; else fail "append: missing APPENDED line"; fi
++if grep -q "^### fresh-rollout$" "${BACKLOG}"; then pass "append: entry heading in file"; else fail "append: heading not in file"; fi
++if grep -q "brand new entry" "${BACKLOG}"; then pass "append: body in file"; else fail "append: body missing"; fi
++if grep -q "^### keep-spec$" "${BACKLOG}"; then pass "append: preexisting entries untouched"; else fail "append: existing entry lost"; fi
++
++# ============================================================
++echo ""
++echo "==> append: collision with non-ACTIVE heading is SKIPPED"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++append: keep-spec
++- **One-line description** duplicate heading attempt.
++- **Why deferred:** should be skipped.
++- **Revisit criteria:** never.
++- **Origin:** `tester design 2026-04-24`
++end-append
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "append collision: exit 0"; else fail "append collision: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "^SKIPPED: keep-spec"; then pass "append collision: SKIPPED line"; else fail "append collision: missing SKIPPED line"; fi
++if ! echo "${OUT}" | grep -q "^APPENDED: keep-spec"; then pass "append collision: no APPENDED line"; else fail "append collision: should not have appended"; fi
++# Count occurrences of "### keep-spec" -- must stay at 1.
++keep_count=$(grep -c "^### keep-spec$" "${BACKLOG}" || true)
++if [[ "${keep_count}" -eq 1 ]]; then pass "append collision: no duplicate heading created"; else fail "append collision: expected 1 keep-spec heading, got ${keep_count}"; fi
++
++# ============================================================
++echo ""
++echo "==> append: collision with ACTIVE-annotated heading is SKIPPED"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++append: tester-active
++- **One-line description** attempting to shadow an ACTIVE entry.
++- **Why deferred:** should be skipped.
++- **Revisit criteria:** never.
++- **Origin:** `tester design 2026-04-24`
++end-append
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "append ACTIVE collision: exit 0"; else fail "append ACTIVE collision: expected exit 0, got ${EC}"; fi
++if echo "${OUT}" | grep -q "^SKIPPED: tester-active"; then pass "append ACTIVE collision: SKIPPED line"; else fail "append ACTIVE collision: missing SKIPPED line"; fi
++# Original ACTIVE heading must still be intact.
++if grep -q "^### tester-active (ACTIVE in spec 2026-04-20)$" "${BACKLOG}"; then pass "append ACTIVE collision: ACTIVE heading preserved"; else fail "append ACTIVE collision: ACTIVE heading altered"; fi
++
++# ============================================================
++echo ""
++echo "==> append: creates BACKLOG.md with header if file missing"
++# ============================================================
++
++rm -f "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++append: first-ever-entry
++- **One-line description** first entry in a new file.
++- **Why deferred:** bootstrap.
++- **Revisit criteria:** immediately.
++- **Origin:** `tester design 2026-04-24`
++end-append
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "append create: exit 0"; else fail "append create: expected exit 0, got ${EC}"; fi
++if [[ -f "${BACKLOG}" ]]; then pass "append create: BACKLOG.md created"; else fail "append create: file not created"; fi
++if grep -q "^# Backlog$" "${BACKLOG}"; then pass "append create: header written"; else fail "append create: missing # Backlog header"; fi
++if grep -q "^### first-ever-entry$" "${BACKLOG}"; then pass "append create: entry written"; else fail "append create: entry missing"; fi
++if echo "${OUT}" | grep -q "^APPENDED: first-ever-entry$"; then pass "append create: APPENDED line"; else fail "append create: missing APPENDED line"; fi
++
++# ============================================================
++echo ""
++echo "==> append: unterminated block errors out"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++append: dangling
++- **One-line description** no end-append follows.
++- **Why deferred:** forgot delimiter.
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -ne 0 ]]; then pass "append unterminated: non-zero exit"; else fail "append unterminated: expected non-zero exit"; fi
++if echo "${OUT}" | grep -q "missing end-append"; then pass "append unterminated: error message"; else fail "append unterminated: missing error message"; fi
++# File must not have a partial write.
++if ! grep -q "^### dangling$" "${BACKLOG}"; then pass "append unterminated: no partial write"; else fail "append unterminated: partial entry written"; fi
++
++# ============================================================
++echo ""
++echo "==> append: combined purge+append round-trips as expected"
++# ============================================================
++
++fixture_standard "${BACKLOG}"
++pushd "${TEST_DIR}" >/dev/null || exit
++OUT=$(bash "${SCRIPT}" <<'MANIFEST' 2>&1
++purge-origin: tester design
++append: tester-one
++- **One-line description** revised rollout entry.
++- **Why deferred:** replaced older version.
++- **Revisit criteria:** next turn.
++- **Origin:** `tester design 2026-04-24`
++end-append
++append: tester-active
++- **One-line description** duplicate of ACTIVE entry.
++- **Why deferred:** should be skipped.
++- **Revisit criteria:** never.
++- **Origin:** `tester design 2026-04-24`
++end-append
++MANIFEST
++)
++EC=$?
++popd >/dev/null || exit
++if [[ "${EC}" -eq 0 ]]; then pass "combined purge+append: exit 0"; else fail "combined purge+append: expected exit 0, got ${EC}"; fi
++# Old tester-one was purged (non-ACTIVE), new tester-one appended.
++if echo "${OUT}" | grep -q "^PURGED: tester-one"; then pass "combined purge+append: old tester-one purged"; else fail "combined purge+append: old tester-one not purged"; fi
++if echo "${OUT}" | grep -q "^APPENDED: tester-one$"; then pass "combined purge+append: new tester-one appended"; else fail "combined purge+append: new tester-one not appended"; fi
++if grep -q "revised rollout entry" "${BACKLOG}"; then pass "combined purge+append: new body in file"; else fail "combined purge+append: new body missing"; fi
++# ACTIVE entry preserved through purge, append skipped.
++if grep -q "^### tester-active (ACTIVE in spec 2026-04-20)$" "${BACKLOG}"; then pass "combined purge+append: ACTIVE preserved"; else fail "combined purge+append: ACTIVE removed"; fi
++if echo "${OUT}" | grep -q "^SKIPPED: tester-active"; then pass "combined purge+append: duplicate append SKIPPED"; else fail "combined purge+append: duplicate append not skipped"; fi
++
++# ============================================================
++echo ""
++if [[ "${FAILS}" -eq 0 ]]; then
++  echo "All ${TOTAL} checks passed."
++else
++  echo "${FAILS} of ${TOTAL} checks failed."
++  exit 1
++fi
