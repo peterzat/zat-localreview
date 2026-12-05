@@ -147,11 +147,18 @@ Not benchmarked:
 
 | Config | needle | defects (near) | act/clean diff | max wall s |
 |---|---:|---:|---:|---:|
+| Qwen2.5-Coder-14B (the August incumbent) | 9/9 | 0/53 | 0.0 | 46 |
 | Gemma 4 26B-A4B, thinking off | 9/9 | 19/53 | 2.5 | 38 |
 | Qwen4-35B-A3B, thinking off | 8/9 | 11/53 | 1.2 | 87 |
 | Qwen3.8-27B, thinking off, 4 slots | 9/9 | 21/53 | 3.3 | 370 |
 | Qwen4-35B-A3B, reasoning low | 9/9 | stopped | | 317 |
 | Flint 1.1 Q3, reasoning unbounded | 3/3 | stopped | | 341 |
+
+The incumbent finds planted bugs (9/9 needles, 7/9 fixture defects) and
+nothing real: 467 of its 473 per-file answers on the defect, clean and real
+suites were "No issues found.", and none of its 8 findings on defect commits
+was near a known defect. August kept it for having no false positives; on
+real defects that precision came from silence.
 
 Qwen4 with reasoning at `low` fails the time gate: on a 15-file branch diff
 it took 317 s. With thinking off it is within budget, but fit places part of
