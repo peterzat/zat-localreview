@@ -148,17 +148,26 @@ Not benchmarked:
 "near" counts a defect when an actionable finding on its file lands within 3
 lines of it; "at random" is what the same number of findings would score
 placed on the file's added lines at random (`bench/breakdown.py --chance`).
-Judged recall, the ranking metric since protocol amendment 1, is pending.
+"judged" is the ranking metric since protocol amendment 1: blind judges
+decided, per defect, whether any of the config's findings names the actual
+bug.
 
-| Config | needle | near | at random | findings per commit (mean / max) | act/clean diff | max wall s |
+| Config | judged | near | at random | findings per commit (mean / max) | act/clean diff | max wall s |
 |---|---:|---:|---:|---:|---:|---:|
-| Qwen2.5-Coder-14B (the August incumbent) | 9/9 | 0/53 | 0.4 | 0.1 / 4 | 0.0 | 46 |
-| Gemma 4 26B-A4B, thinking off | 9/9 | 19/53 | 18.0 | 7.0 / 26 | 2.5 | 38 |
-| Qwen4-35B-A3B, thinking off | 8/9 | 11/53 | 10.2 | 3.8 / 20 | 1.2 | 87 |
-| Qwen3.8-27B, thinking off, 4 slots | 9/9 | 21/53 | 18.4 | 9.2 / 38 | 3.3 | 370 |
-| Qwen3-Coder-30B-A3B | 9/9 | 36/53 | 37.5 | 51.2 / 320 | 14.1 | 169 |
-| Qwen4-35B-A3B, reasoning low | 9/9 | stopped | | | | 317 |
-| Flint 1.1 Q3, reasoning unbounded | 3/3 | stopped | | | | 341 |
+| Qwen2.5-Coder-14B (the August incumbent) | 0/53 | 0/53 | 0.4 | 0.1 / 4 | 0.0 | 46 |
+| Gemma 4 26B-A4B, thinking off | 10/53 | 19/53 | 18.0 | 7.0 / 26 | 2.5 | 38 |
+| Qwen4-35B-A3B, thinking off | 4/53 | 11/53 | 10.2 | 3.8 / 20 | 1.2 | 87 |
+| Qwen3.8-27B, thinking off, 4 slots | 11/53 | 21/53 | 18.4 | 9.2 / 38 | 3.3 | 370 |
+| Qwen3-Coder-30B-A3B | 1/53 | 36/53 | 37.5 | 51.2 / 320 | 14.1 | 169 |
+| Qwen4-35B-A3B, reasoning low | stopped | | | | | 317 |
+| Flint 1.1 Q3, reasoning unbounded | stopped | | | | | 341 |
+
+Judged recall separates what line-window recall could not. Qwen3-Coder's
+1533 findings on defect files named one real defect: it flags generic
+concerns ("missing error handling for `codereview-marker hash`") or wrong
+ones (`==` instead of `[[ ]]`) near the bug without naming the mechanism.
+Gemma 4 and Qwen3.8-27B are close (10 and 11 of 53 from one run each) and
+find different defects: of the 16 either one caught, they share 5.
 
 **Line-window recall measured volume, not detection.** Every config's near
 count matches its random baseline. Most defect commits are small, so a
