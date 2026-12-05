@@ -51,3 +51,31 @@ that curve is an empirical question.
 
 Headroom against the time gate on the largest diffs, then VRAM headroom,
 then provenance (a vendor release over an unaudited community fine-tune).
+
+## Amendment 1, December 5, after the first screen
+
+Made after reading results, so the reason is recorded here and the change
+applies to every candidate alike.
+
+**Line-window recall does not measure detection.** In the first screen
+every config's near hits matched what its findings would score placed at
+random on the defect file's added lines (`bench/breakdown.py --chance`):
+Gemma 4 19 against 18.0, Qwen3.8-27B 21 against 18.4, Qwen3-Coder 36
+against 37.5. Most defect commits are small, so a 3-line margin covers much
+of a file's additions, and a config scores by putting findings on the file.
+Qwen3-Coder put 1533 findings on the 53 defect files and up to 320 on one
+commit.
+
+**Ranking criterion 1 becomes judged recall.** A defect counts as found when
+a judge, given the defect's recorded description and evidence (and the fix
+commit), decides that one of the config's actionable findings on the defect
+file names the same problem: the same root cause, located in the code that
+has it, not merely the same file or a generic concern that happens to
+cover it. The judge sees up to 20 of the config's findings on that file,
+nearest the window first, with the config's identity hidden and its sets
+mixed with other configs' in random order (`bench/judge.py recall-pool`).
+Line-window recall stays in the tables beside its random baseline.
+
+**Volume is reported.** Actionable findings per commit, mean and maximum,
+go beside recall, because every finding costs triage in Step 6 and a
+review with hundreds of findings buries the ones that matter.
