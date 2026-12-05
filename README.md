@@ -38,6 +38,66 @@ Then configure zat.env per `integration/integration-guide.md`.
    and printed. At 270 s `review.py` returns what it has, because zat.env
    discards the output of a provider it kills at 300 s.
 
+## Scope: a reviewer, not a coding model
+
+This repo chooses and serves a model for one workload: the external review
+step of zat.env's `/codereview`, alongside cloud reviewers, on this card.
+That focus is intentional. The bakeoff answers "which model finds the most
+real defects in a diff within 270 s here", and the serving setup (parallel
+slots, one file per request, thinking off, a hard deadline) is shaped by that
+workload. It does not answer "which model is the best local coding agent on
+this card", and the winner here should not be assumed to be that model too.
+
+The two workloads load the hardware differently:
+
+| | External review (this repo) | Coding agent |
+|---|---|---|
+| Requests | many independent ones, one per file, 4 at a time | one stream, turn after turn |
+| Tokens | mostly input; answers are a few lines | heavy output: code, edits, reasoning |
+| Context | a few thousand tokens per request | grows to 50-100K over a session |
+| Time limit | 270 s per review, hard | none per turn |
+| Thinking | off; it cost the time gate | affordable, probably worth it |
+| Tools | none | every turn |
+| Prompt cache | little reuse | prefix reuse across turns is the main speedup |
+
+Some findings carry over to code generation on this card:
+
+- **Fit.** Qwen4-35B-A3B is about 56B parameters in total, and its smallest
+  quantization (21.3 GB) exceeds the card. With experts in host RAM, its
+  prefill measured 260-530 tokens/s across slots, which would make long agent
+  contexts slow too.
+- **KV architecture.** Sliding-window and hybrid-attention models (Gemma 4,
+  Qwen3.8) keep long contexts cheap. Full-attention Qwen3-Coder lost 40% of
+  its decode speed by 16K tokens of depth, and at agent-length contexts its
+  KV cache plus weights do not fit in 20 GB.
+- **Dense models.** A dense 27B at 4 bits reads about 16 GB per token, which
+  caps single-stream decode near 17 tokens/s at 280 GB/s before drafting.
+  That is slow for long agent loops, whatever its quality.
+
+Others do not:
+
+- **Ranking.** The review ranking is measured with thinking off and no tool
+  calls. An agent would think and call tools, and models trained for agentic
+  coding (Qwen3-Coder, Devstral) may rank differently there. Tool-call
+  reliability over long sessions, and llama.cpp's per-model tool-call
+  parsing, are not measured here at all.
+- **Cache reuse.** On sliding-window and hybrid models, llama.cpp cannot
+  always reuse its prompt cache when a harness edits earlier context
+  (compaction, trimmed tool output), and then re-reads the whole context.
+  How often that happens in an agent session, and what it costs per turn, is
+  unmeasured.
+
+Using a local model as the coding agent would be a different deployment,
+not another profile here. That model would write the code and run zat.env's
+inline `/codereview` on its own work, and the external step would use only
+the cloud reviewers. This reviewer would not be configured: on one 20 GB card
+it would evict the coding model on every review, and a reviewer that is the
+same model as the author shares its blind spots. Choosing that model would
+take its own bakeoff: single-stream speed at 0, 32K and 64K tokens of
+context; fixes for the defects in `bench/defects.json` generated in the agent
+harness and checked against the real fix commits; and tool-call reliability
+over long sessions.
+
 ## Choosing the model
 
 The decision rule is `bench/PROTOCOL.md`, written before any candidate
