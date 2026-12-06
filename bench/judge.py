@@ -85,9 +85,12 @@ def known_hit(f, repo, sha, manifest):
 
 
 def pool(args):
+    """Add configs' findings to the precision pool. Incremental: a finding
+    already in the pool (same commit, same text) keeps its id and verdict,
+    and only unjudged findings are written to batch files."""
     manifest = json.loads(bakeoff.DEFECTS_PATH.read_text())
     suites = set(args.suites.split(","))
-    items, key = {}, {}
+    items, labels = {}, defaultdict(set)
     for path in args.files:
         res = json.loads(Path(path).read_text())
         for row in res["rows"]:
@@ -102,42 +105,60 @@ def pool(args):
                     continue
                 if row["suite"] == "defects" and known_hit(f, *commit, manifest):
                     continue  # already scored as recall
-                text = findings.format_finding(f)
-                k = (commit, text)
-                if k not in items:
-                    items[k] = {"repo": commit[0], "sha": commit[1], "finding": text}
-                key.setdefault(k, set()).add(res["label"])
-    rng = random.Random(args.seed)
-    keys = list(items)
-    rng.shuffle(keys)
-    ids = {k: f"f{i:04d}" for i, k in enumerate(keys)}
+                k = (commit[0], commit[1], findings.format_finding(f))
+                items[k] = {"repo": k[0], "sha": k[1], "finding": k[2]}
+                labels[k].add(res["label"])
+    DIR.mkdir(parents=True, exist_ok=True)
+    VERDICTS.mkdir(exist_ok=True)
+    reg_file, key_file = DIR / "items.json", DIR / "key.json"
+    if reg_file.exists():
+        registry = json.loads(reg_file.read_text())
+    else:  # first incremental run: recover ids from the batch files
+        registry = {}
+        for b in DIR.glob("batch-*.json"):
+            for x in json.loads(b.read_text()):
+                registry[x["id"]] = {"repo": x["repo"], "sha": x["sha"], "finding": x["finding"]}
+    key = json.loads(key_file.read_text()) if key_file.exists() else {}
+    judged = set()
+    for p in VERDICTS.glob("*.json"):
+        judged |= {v["id"] for v in json.loads(p.read_text())}
+    by_content = {(v["repo"], v["sha"], v["finding"]): fid for fid, v in registry.items()}
+    n = max((int(fid[1:]) for fid in registry), default=-1) + 1
+    rng = random.Random(args.seed + n)
+    new_keys = [k for k in items if k not in by_content]
+    rng.shuffle(new_keys)
+    for k in new_keys:
+        by_content[k] = f"f{n:04d}"
+        registry[by_content[k]] = items[k]
+        n += 1
+    for k, ls in labels.items():
+        fid = by_content[k]
+        key[fid] = sorted(set(key.get(fid, [])) | ls)
+    pending = [fid for fid in key if fid not in judged]
     by_commit = defaultdict(list)
-    for k in keys:
-        by_commit[(items[k]["repo"], items[k]["sha"])].append({"id": ids[k], **items[k]})
+    for fid in pending:
+        r = registry[fid]
+        by_commit[(r["repo"], r["sha"])].append({"id": fid, **r})
     batches, cur = [], []
     for commit in sorted(by_commit, key=lambda c: rng.random()):
         group = by_commit[commit]
+        rng.shuffle(group)
         if cur and len(cur) + len(group) > BATCH:
             batches.append(cur)
             cur = []
         cur += group
     if cur:
         batches.append(cur)
-    DIR.mkdir(parents=True, exist_ok=True)
-    VERDICTS.mkdir(exist_ok=True)
-    if any(VERDICTS.glob("*.json")) and not args.force:
-        sys.exit(f"{VERDICTS} holds verdicts keyed to the current ids; "
-                 "move them aside or pass --force")
+    reg_file.write_text(json.dumps(registry, indent=1))
+    key_file.write_text(json.dumps(key, indent=1))
     for old in DIR.glob("batch-*.json"):
         old.unlink()
     for i, b in enumerate(batches):
         (DIR / f"batch-{i:02d}.json").write_text(json.dumps(b, indent=1))
-    (DIR / "key.json").write_text(json.dumps(
-        {ids[k]: sorted(v) for k, v in key.items()}, indent=1))
-    counts = Counter(l for v in key.values() for l in v)
-    print(f"{len(keys)} distinct findings in {len(batches)} batches -> {DIR}")
-    for label, n in sorted(counts.items()):
-        print(f"  {label}: {n}")
+    counts = Counter(l for k in labels for l in labels[k])
+    print(f"{len(pending)} findings to judge in {len(batches)} batches -> {DIR}")
+    for label, c in sorted(counts.items()):
+        print(f"  {label}: {c} findings")
 
 
 def defect_details(manifest):
@@ -202,9 +223,9 @@ def recall_pool(args):
     fields = ("id", "repo", "intro_sha", "fix_sha", "path", "start", "end",
               "severity", "class", "label", "evidence")
     n = 0
-    for i in range(0, len(ids), RECALL_BATCH_DEFECTS):
+    for i in range(0, len(ids), args.batch_defects):
         batch = []
-        for did in ids[i:i + RECALL_BATCH_DEFECTS]:
+        for did in ids[i:i + args.batch_defects]:
             sets = pending[did]
             rng.shuffle(sets)
             batch.append({"defect": {k: by_id[did].get(k) for k in fields}, "sets": sets})
@@ -268,12 +289,12 @@ def main():
     p.add_argument("files", nargs="+")
     p.add_argument("--suites", default="clean,real")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--force", action="store_true",
-                   help="re-pool even though verdicts exist (their ids go stale)")
     sub.add_parser("score")
     p = sub.add_parser("recall-pool")
     p.add_argument("files", nargs="+")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--batch-defects", type=int, default=RECALL_BATCH_DEFECTS,
+                   help="defects per judge batch")
     sub.add_parser("recall-score")
     a = ap.parse_args()
     {"pool": pool, "score": score, "recall-pool": recall_pool,
