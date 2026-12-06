@@ -210,7 +210,31 @@ line numbering share 7 of their 10 and 9 finds; the three Gemma 4 runs
 together find 15, and adding Qwen3.8-27B makes 19 of the 20 any config
 found. Sampling variation is large enough that several samples per review
 would raise recall, at a cost in noise that agreement between samples may
-win back. Repeated runs measure both.
+win back.
+
+Three more Gemma 4 runs (thinking off, lines numbered) measured it
+(`bench/ensemble.py`, which clusters the samples' findings by file and line
+and scores each rule from the judges' verdicts):
+
+| Rule | judged recall | findings per commit | invalid per review | minor per review |
+|---|---:|---:|---:|---:|
+| one sample (each of 3) | 12, 9, 8 | 7.2 to 7.7 | 2.25 to 2.45 | 0.75 to 0.85 |
+| union of 3 | 14 | 11.4 | 3.45 | 0.95 |
+| at least 2 of 3 agree | 12 | 6.9 | 2.20 | 0.65 |
+| all 3 agree | 10 | 4.3 | 1.65 | 0.45 |
+
+Two-of-three voting matches the best single sample's recall at no more
+noise than any one sample. It does not cut noise further because models
+repeat their mistakes: judges found the same false claim (an undefined
+variable that is a struct property, `exit 0` read as "allow") in several
+samples. llama-server's `n_cmpl` decodes several completions from one
+prefill, so the samples cost far less than three reviews; `zlr/vote.py`
+implements the rule for production, and its cost is being measured.
+
+Qwen3.8-27B's clean re-run (every layer on the GPU, q8 KV cache, lines
+numbered) found 5 of 53, against 11 in its first run: 8 on average over
+two runs, against Gemma 4's 9.6 over five, with more noise (2.85 invalid
+per review) at three times the time. Under amendment 2 it is dominated.
 
 **Line-window recall measured volume, not detection.** Every config's near
 count matches its random baseline. Most defect commits are small, so a
