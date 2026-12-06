@@ -234,7 +234,7 @@ Gemma 4 levers (thinking off and diff lines numbered unless noted):
 | union of 3 with file context | 7 | 2.25 | 0.70 | 86 s |
 | review hints in the prompt (`zlr/hints.py`) | 11 | 2.45 | 0.55 | 43 s |
 | temperature 0.7 (vendor: 1.0) | 11 | 2.35 | 0.80 | 41 s |
-| thinking, 2048-token budget (2 runs) | 9.5 | 0.88 | 0.20 | 286 s |
+| thinking, 2048-token budget (2 runs, one without numbering) | 9.5 | 0.88 | 0.20 | 286 s |
 | thinking, 2048 tokens, union of 3 | | | | 613 s (over the gate) |
 
 ### What the measurements showed
