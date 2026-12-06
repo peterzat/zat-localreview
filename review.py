@@ -32,7 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from zlr import client, findings, profiles, reviewer, server  # noqa: E402
+from zlr import client, context, findings, profiles, reviewer, server  # noqa: E402
 
 DEFAULT_PROFILE = "gemma4-26b-a4b"  # placeholder until the bakeoff decides
 TAG = "[local]"
@@ -141,8 +141,12 @@ def main():
 
     try:
         sock = ensure_server(prof)
+        # zat.env runs the reviewer from the repo under review, so the
+        # working tree holds the diff's new side; context.add checks that
+        # before using it (an `external` range may not match).
         result = reviewer.review(str(sock), prof, system_prompt, user_input,
-                                 deadline=deadline)
+                                 deadline=deadline,
+                                 read_file=context.working_tree_reader(os.getcwd()))
     except Exception as e:  # fail-open: any failure costs only local findings
         status(f"review failed: {type(e).__name__}: {str(e)[:300]}")
         return 0

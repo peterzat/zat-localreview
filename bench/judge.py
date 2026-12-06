@@ -55,8 +55,7 @@ DIR = bakeoff.CACHE / "judge"
 VERDICTS = DIR / "verdicts"
 LABELS = ("defect", "minor", "invalid", "unverifiable")
 # The real suite's branch diffs are single zat.env commits (August corpus).
-REAL_COMMITS = {"big-1": ("zat.env", "ba621cfd2fdb0e6760afc1d2f2d54cc27613e6e2"),
-                "big-4": ("zat.env", "c788bff80185773f03aa198bf6bdb4ee6f611ae4")}
+REAL_COMMITS = bakeoff.REAL_COMMITS
 BATCH = 30
 RDIR = bakeoff.CACHE / "judge-recall"
 RVERDICTS = RDIR / "verdicts"

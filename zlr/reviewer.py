@@ -7,7 +7,7 @@ is what ships.
 import time
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
-from . import annotate, chunking, client, findings, vote
+from . import annotate, chunking, client, context, findings, vote
 
 
 def chunk_budget(profile, system_tokens):
@@ -27,14 +27,19 @@ def chunk_budget(profile, system_tokens):
 
 
 def review(sock, profile, system_prompt, user_input, deadline=None,
-           request_timeout=600.0, cache_prompt=True):
+           request_timeout=600.0, cache_prompt=True, read_file=None):
     """Returns a dict: findings (list), chunks (per-chunk records), notes,
-    wall (seconds), complete (False if the deadline cut chunks off)."""
+    wall (seconds), complete (False if the deadline cut chunks off).
+
+    read_file(path) returns a file's new version for context (zlr/context.py)
+    when the profile asks for it; None means no file context."""
     t0 = time.monotonic()
 
     def count(text):
         return client.tokenize(sock, text)
 
+    if profile.get("context") and read_file:
+        user_input = context.add(user_input, read_file, **profile["context"])
     if profile.get("annotate"):
         user_input = annotate.annotate(user_input)
     system_tokens = count(system_prompt)

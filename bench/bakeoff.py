@@ -53,6 +53,9 @@ NEEDLE_HAYSTACKS = ["big-4", "big-3", "big-1"]
 # commit fixed; they are scored in the defects suite instead. Counting a
 # true positive on them as noise would penalize the models that found it.
 REAL_HAYSTACKS = ["big-4", "big-1"]
+# The real suite's branch diffs are single zat.env commits (August corpus).
+REAL_COMMITS = {"big-1": ("zat.env", "ba621cfd2fdb0e6760afc1d2f2d54cc27613e6e2"),
+                "big-4": ("zat.env", "c788bff80185773f03aa198bf6bdb4ee6f611ae4")}
 CLEAN_FIXTURES = {"03", "05", "06", "09", "10"}
 DIFF_MARKER = "=== DIFF ==="
 # zat.env kills a provider at 300s. A review that needs more is a lost review.
@@ -111,8 +114,21 @@ def fixture_cases():
 
 def real_cases():
     return [{"suite": "real", "name": n,
-             "input": frame((CORPUS / f"{n}.patch").read_text()), "truth": None}
+             "input": frame((CORPUS / f"{n}.patch").read_text()), "truth": None,
+             "commit": REAL_COMMITS.get(n)}
             for n in REAL_HAYSTACKS]
+
+
+def commit_reader(repo, sha):
+    """read(path) -> the file as of the commit, standing in for the working
+    tree production reads (zlr/context.py)."""
+    src = Path.home() / "src" / repo
+
+    def read(path):
+        r = subprocess.run(["git", "-C", str(src), "show", f"{sha}:{path}"],
+                           capture_output=True)
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+    return read
 
 
 def git_case_input(repo, sha):
@@ -145,7 +161,7 @@ def defect_cases():
             {"path": d["path"], "start": d["start"], "end": d["end"],
              "label": d["id"]})
     return [{"suite": "defects", "name": f"{repo}@{sha[:10]}",
-             "input": git_case_input(repo, sha), "truth": truth}
+             "input": git_case_input(repo, sha), "truth": truth, "commit": (repo, sha)}
             for (repo, sha), truth in by_commit.items()]
 
 
@@ -154,7 +170,8 @@ def clean_cases():
         return []
     manifest = json.loads(DEFECTS_PATH.read_text())
     return [{"suite": "clean", "name": f"{c['repo']}@{c['sha'][:10]}",
-             "input": git_case_input(c["repo"], c["sha"]), "truth": None}
+             "input": git_case_input(c["repo"], c["sha"]), "truth": None,
+             "commit": (c["repo"], c["sha"])}
             for c in manifest.get("clean", [])]
 
 
@@ -242,6 +259,8 @@ def run(args):
         prof["annotate"] = True
     if args.spec_type:
         prof["spec_type"] = args.spec_type
+    if args.context:
+        prof["context"] = {"pad": 40, "max_lines": 300}
     if args.samples:
         prof["samples"] = args.samples
         prof["vote"] = args.vote or args.samples
@@ -298,7 +317,8 @@ def run(args):
         try:
             for rep in range(args.repeat):
                 for c in cases:
-                    r = reviewer.review(str(sock), prof, SYSTEM, c["input"],
+                    reader = commit_reader(*c["commit"]) if c.get("commit") else None
+                    r = reviewer.review(str(sock), prof, SYSTEM, c["input"], read_file=reader,
                                         request_timeout=1800, cache_prompt=False)
                     m = score_case(c, r["findings"])
                     tim = [ch["timings"] for ch in r["chunks"] if ch["timings"]]
@@ -350,6 +370,7 @@ def run(args):
               "server_argv": server.build_argv(prof, "SOCK")[1:],
               "request": prof["request"], "annotate": bool(prof.get("annotate")),
               "samples": prof.get("samples", 1), "vote": prof.get("vote", 1),
+              "context": prof.get("context"),
               "load_s": round(load_s, 1),
               "vram_mib": vram, "fit_estimate_mib": fit, "gpu_need_mib": need,
               "cpu_placement_log": cpu_lines[:5],
@@ -385,6 +406,8 @@ def main():
     ap.add_argument("--request", help="JSON merged into the request params")
     ap.add_argument("--no-draft", action="store_true")
     ap.add_argument("--cases", help="comma-separated case names to run (e.g. a timing set)")
+    ap.add_argument("--context", action="store_true",
+                    help="show each file around its change (zlr/context.py)")
     ap.add_argument("--samples", type=int, help="completions per chunk, merged by vote")
     ap.add_argument("--vote", type=int, help="samples that must agree (default: all)")
     ap.add_argument("--spec-type", help="llama-server --spec-type with the profile's draft")
