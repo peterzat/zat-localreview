@@ -224,7 +224,8 @@ defect-free review; findings per defect commit; slowest case):
 | Qwen2.5-Coder-14B (the August incumbent) | 0 | 0 | 0.1 | 46 s | finds nothing real |
 | North Mini Code 1.0, 1024-token budget | not judged | 26.9 actionable* | 52 | 438 s | volume |
 | Devstral Small 2 24B | stopped | | | over 600 s on 4 cases | over the gate |
-| Flint 1.1, Ternary Bonsai 2.5 27B | pending | | | | |
+| Ternary Bonsai 2.5 27B (Q2_0, 12 GB), one sample | 13 (one run) | 3.20 | 9.4 | 156 s | re-testing: repeat and 3-sample union |
+| Flint 1.1 Q3, 1024-token budget | pending | | | | |
 
 \* Actionable findings per clean diff, not judged; the volume settles it.
 
