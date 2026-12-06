@@ -159,7 +159,8 @@ bug.
 | Qwen4-35B-A3B, thinking off | 4/53 | 11/53 | 10.2 | 3.8 / 20 | 1.2 | 87 |
 | Qwen3.8-27B, thinking off, 4 slots | 11/53 | 21/53 | 18.4 | 9.2 / 38 | 3.3 | 370 |
 | Qwen3-Coder-30B-A3B | 1/53 | 36/53 | 37.5 | 51.2 / 320 | 14.1 | 169 |
-| Gemma 4 26B-A4B, thinking off, diff lines numbered | pending | 31/53 | 17.8 | 7.6 / 29 | 2.8 | 44 |
+| Gemma 4 26B-A4B, thinking off, diff lines numbered | 9/53 | 31/53 | 17.8 | 7.6 / 29 | 2.8 | 44 |
+| Gemma 4 26B-A4B, thinking with a 2048-token budget | 8/53 | 8/53 | 8.1 | 3.3 / 14 | 1.1 | 286 |
 | Qwen4-35B-A3B, reasoning low | stopped | | | | | 317 |
 | Flint 1.1 Q3, reasoning unbounded | stopped | | | | | 341 |
 
@@ -186,6 +187,8 @@ diffs (`bench/judge.py`), reading the code at each commit:
 | Config | findings | defect | minor | invalid |
 |---|---:|---:|---:|---:|
 | Gemma 4 26B-A4B, thinking off | 54 | 0 | 13 | 41 |
+| Gemma 4 26B-A4B, thinking off, diff lines numbered | 61 | 0 | 16 | 45 |
+| Gemma 4 26B-A4B, thinking, 2048-token budget | 24 | 0 | 6 | 18 |
 | Qwen3.8-27B, thinking off, 4 slots | 71 | 0 | 17 | 54 |
 
 Both are wrong about three times in four on code with no known defect; the
@@ -193,8 +196,21 @@ rest are hardening or style points. The invalid findings repeat a few
 patterns: a guard on the same or the previous line overlooked, code
 reported missing from the diff when it is there, shell quoting or escaping
 misread, and findings that argue themselves out of their own claim yet are
-tagged WARN or BLOCK. This is the noise `/codereview` Step 6 has to triage;
-Gemma 4 sends less of it per review (54 against 71 findings).
+tagged WARN or BLOCK. Severity does not separate them: judges found BLOCKs
+no more often right than WARNs. This is the noise `/codereview` Step 6 has
+to triage. Per review on the 20 defect-free diffs, Gemma 4 sends about 2
+invalid findings, Qwen3.8-27B 2.7, and Gemma 4 with a 2048-token thinking
+budget 0.9, at a judged recall of 8 against 10 (within the run-to-run
+spread below).
+
+**Runs of one model find different defects.** Judged recall from one run is
+8 to 11 of 53 for every leading config, a spread one run cannot resolve
+(about 3 defects of binomial noise). Two Gemma 4 runs that differ only in
+line numbering share 7 of their 10 and 9 finds; the three Gemma 4 runs
+together find 15, and adding Qwen3.8-27B makes 19 of the 20 any config
+found. Sampling variation is large enough that several samples per review
+would raise recall, at a cost in noise that agreement between samples may
+win back. Repeated runs measure both.
 
 **Line-window recall measured volume, not detection.** Every config's near
 count matches its random baseline. Most defect commits are small, so a
