@@ -226,6 +226,9 @@ bug.
 | Qwen4-35B-A3B, reasoning low | stopped | | | | | 317 |
 | Nemotron 3.5 Lightning 30B-A3B, thinking off, lines numbered | 10/53 | 42/53 | | 41.0 / 152 | 13.5 | 92 |
 | gpt-oss-20b, reasoning low, lines numbered | 3/53 | 7/53 | 5.8 | 2.0 / 12 | 0.6 | 38 |
+| Qwen3.8-27B Fable-5 coding distill, thinking off, lines numbered | 9/53 | 25/53 | | 7.3 / 35 | 3.3 | 301 |
+| North Mini Code 1.0, 1024-token reasoning budget, lines numbered | not judged | 32/53 | | 51.6 / 245 | 26.9 | 438 |
+| Devstral Small 2 24B, lines numbered | stopped | | | | | 613 |
 | Flint 1.1 Q3, reasoning unbounded | stopped | | | | | 341 |
 
 Nemotron 3.5 Lightning matches one Gemma 4 sample on judged recall (10)
@@ -236,6 +239,16 @@ nearly as quiet and finds almost three times as much. North Mini Code
 always reasons: unbounded, it generated 40 to 43K tokens per 8-file diff
 (440 to 496 s) with about 2.4 GB in host RAM, so it is re-screened with a
 1024-token budget and a q8 KV cache.
+
+The Qwen3.8-27B Fable-5 coding distill, a community fine-tune, reviews
+like its base: 9 of 53 judged, 2.6 invalid findings per review, against
+one Gemma 4 sample's 9.6 and 2.3, at a dense 27B's speed (its run also
+spilled about 2.2 GB to host RAM, so its 301 s is pessimistic). North Mini
+Code with a 1024-token budget raised 52 findings per commit and 27 per
+defect-free diff, hit its output cap on 215 chunks and took up to 438 s;
+at that volume its recall would not pay for the triage, so it was not
+judged. Devstral Small 2 took 613 s on one case, over the 10-minute gate,
+with no spill (a dense 24B decoding long answers), and was stopped.
 
 Judged recall separates what line-window recall could not. Qwen3-Coder's
 1533 findings on defect files named one real defect: it flags generic
