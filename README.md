@@ -237,6 +237,27 @@ more noise. llama-server's `n_cmpl` decodes several completions from one
 prefill, so 3 samples on 6 slots took 37% longer than one sample on the 7
 largest cases (218 s against 159 s), not three times as long.
 
+**Levers, measured on Gemma 4 (thinking off unless noted; diff lines
+numbered).** Judged recall on 53 real defects; judged-invalid and minor
+findings per review on the 20 defect-free diffs:
+
+| Config | judged recall | invalid / review | minor / review | max wall s |
+|---|---:|---:|---:|---:|
+| one sample (mean of 5 runs) | 9.6 | 2.3 | 0.8 | 44 |
+| union of 3 samples | 14 | 3.05 | 1.05 | 59 |
+| 2 of 3 samples agree | 9 | 2.20 | 0.55 | 56 |
+| file context (`zlr/context.py`) | 7 | 1.30 | 0.45 | 83 |
+| thinking, 2048-token budget (lines not numbered) | 8 | 0.90 | 0.30 | 286 |
+
+The union is the recall lever (14 measured against 13.0 predicted). File
+context is a noise lever: showing each file around its change cut invalid
+findings by 45%, and the commonest invalid kind, a name reported undefined
+that is defined earlier in the file, largely disappeared; it doubles the
+prompt tokens. Thinking cuts noise most. One run's judged recall carries
+about 3 defects of binomial noise, and judges disagree on some borderline
+findings (a finding that names the right code but the wrong consequence),
+so single-run differences of 2 or 3 are not evidence.
+
 Qwen3.8-27B's clean re-run (every layer on the GPU, q8 KV cache, lines
 numbered) found 5 of 53, against 11 in its first run: 8 on average over
 two runs, against Gemma 4's 9.6 over five, with more noise (2.85 invalid
