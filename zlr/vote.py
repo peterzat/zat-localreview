@@ -1,12 +1,14 @@
-"""Merge several samples of one review by agreement.
+"""Merge several samples of one review: union (min_votes=1) or agreement.
 
-Measured December 2026 (bench/ensemble.py, Gemma 4 26B-A4B, 3 samples):
-one sample found 8 to 12 of 53 real defects; keeping only findings that at
-least 2 of 3 samples raised found 12 at the same judged noise as one
-sample (2.2 invalid findings per review), and requiring all 3 kept recall
-at the single-sample mean while cutting noise by about 30%. Samples of one
-model catch different defects, and a real finding recurs more often than a
-mistaken one.
+Measured December 2026 (Gemma 4 26B-A4B, judged recall on 53 real defects,
+per-defect detection rates over 5 single-sample runs): one sample finds 9.6
+on average; the union of 3 samples is expected to find 13.0; requiring 2
+of 3 to agree, 9.4 (a production run found 9); all 3, 6.5. Agreement keeps
+the defects a model finds reliably and drops the ones it finds now and
+then, so it does not raise recall. It cuts little noise either, because a
+model repeats its mistakes across samples. The union is the recall lever;
+its cost is about 50% more noise (one 3-sample trio: 3.45 judged-invalid
+findings per review against 2.3).
 
 Two findings are the same when they name the same file within LINE_SLACK
 lines (diff lines are numbered, so samples cite the same lines). Each

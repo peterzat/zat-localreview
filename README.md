@@ -223,13 +223,19 @@ and scores each rule from the judges' verdicts):
 | at least 2 of 3 agree | 12 | 6.9 | 2.20 | 0.65 |
 | all 3 agree | 10 | 4.3 | 1.65 | 0.45 |
 
-Two-of-three voting matches the best single sample's recall at no more
-noise than any one sample. It does not cut noise further because models
-repeat their mistakes: judges found the same false claim (an undefined
-variable that is a struct property, `exit 0` read as "allow") in several
-samples. llama-server's `n_cmpl` decodes several completions from one
-prefill, so the samples cost far less than three reviews; `zlr/vote.py`
-implements the rule for production, and its cost is being measured.
+That one trio overstated voting. Estimating each defect's detection rate
+from all five single-sample Gemma 4 runs instead: 37 defects were never
+found, 6 were found in at least 4 of 5 runs, and 6 only once or twice. The
+expected recall of one sample is 9.6; of the union of 3 samples, 13.0; of
+"2 of 3 agree", 9.4; of "all 3", 6.5. A production run with 2-of-3 voting
+found 9. Agreement keeps what the model finds reliably and drops what it
+finds now and then, so it does not raise recall, and it cuts little noise
+because models repeat their mistakes: judges found the same false claim
+(an undefined variable that is a struct property, `exit 0` read as
+"allow") in several samples. The union is the recall lever, at about 50%
+more noise. llama-server's `n_cmpl` decodes several completions from one
+prefill, so 3 samples on 6 slots took 37% longer than one sample on the 7
+largest cases (218 s against 159 s), not three times as long.
 
 Qwen3.8-27B's clean re-run (every layer on the GPU, q8 KV cache, lines
 numbered) found 5 of 53, against 11 in its first run: 8 on average over
