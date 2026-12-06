@@ -294,6 +294,11 @@ findings per review on the 20 defect-free diffs:
 | file context (`zlr/context.py`) | 7 | 1.30 | 0.45 | 83 |
 | thinking, 2048-token budget (lines not numbered) | 8 | 0.90 | 0.30 | 286 |
 
+Thinking and the union do not combine within the time gate: 3 samples with
+a 2048-token thinking budget took 283 to 613 s on the largest cases (613 s
+on a 29-file commit, against the 10-minute gate), generating up to 141K
+tokens for one review.
+
 The union is the recall lever (14 measured against 13.0 predicted). File
 context is a noise lever: showing each file around its change cut invalid
 findings by 45%, and the commonest invalid kind, a name reported undefined
