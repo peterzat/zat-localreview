@@ -34,6 +34,9 @@ MODES = {
     "think": {"chat_template_kwargs": {"enable_thinking": True},
               "reasoning_budget_tokens": 4096},
     "nothink": {"chat_template_kwargs": {"enable_thinking": False}},
+    # Thinking on with the 2048-token budget the bakeoff measured on Gemma 4.
+    "think2k": {"chat_template_kwargs": {"enable_thinking": True},
+                "reasoning_budget_tokens": 2048},
     # For models that always think (no effort levels, no switch): cap only.
     "b1k": {"reasoning_budget_tokens": 1024},
     "b2k": {"reasoning_budget_tokens": 2048},
@@ -159,6 +162,24 @@ PROFILES = {
         "modes": ["nothink", "think"],
     },
 }
+
+
+# Production configurations, chosen by the December 2026 bakeoff (README,
+# "Choosing the model"). Both are Gemma 4 26B-A4B with numbered diff lines.
+#
+# gemma4-union3 (the default): three samples per file, every finding any
+# sample raised kept (zlr/vote.py). Judged recall 14 of 53 real defects,
+# about 3 judged-invalid findings per defect-free review, under a minute on
+# a 30-file commit. Six slots: each request takes three.
+#
+# gemma4-think2k: one sample with a 2048-token thinking budget. Judged
+# recall 9.5 (two runs), 0.9 invalid findings per review, up to 4.5 minutes
+# on a 30-file commit. The low-noise alternative.
+PROFILES["gemma4-union3"] = dict(
+    PROFILES["gemma4-26b-a4b"], slots=6, annotate=True, samples=3, vote=1,
+    modes=["off"])
+PROFILES["gemma4-think2k"] = dict(
+    PROFILES["gemma4-26b-a4b"], annotate=True, modes=["think2k"])
 
 
 def resolve(name, mode=None):

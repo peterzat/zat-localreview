@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from zlr import client, context, findings, profiles, reviewer, server  # noqa: E402
 
-DEFAULT_PROFILE = "gemma4-26b-a4b"  # placeholder until the bakeoff decides
+DEFAULT_PROFILE = "gemma4-union3"  # zlr/profiles.py; chosen by the December 2026 bakeoff
 TAG = "[local]"
 START_TIMEOUT = 120.0
 
