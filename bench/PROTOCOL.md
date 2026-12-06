@@ -79,3 +79,46 @@ Line-window recall stays in the tables beside its random baseline.
 **Volume is reported.** Actionable findings per commit, mean and maximum,
 go beside recall, because every finding costs triage in Step 6 and a
 review with hundreds of findings buries the ones that matter.
+
+## Amendment 2, December 6: fit the reviewer to /codereview as it runs
+
+Made at the user's direction after the first screen: the goal is the best
+reviewer for this workflow, one worth leaving on for every review, and the
+gates should follow from how `/codereview` runs rather than from a fixed
+number. Measured from 143 `/codereview` runs in `~/src` repos over the last
+120 days (Claude Code transcripts):
+
+- Step 5.5 is reached a median 17.6 minutes after the review starts
+  (p10 3.1, p90 29.8; 77 runs).
+- The built-in `/code-review high`, started in the background at Step 3,
+  takes a median 3.9 minutes and has usually finished (median 10.7 minutes)
+  before Step 5.5, so it hides no external-review time.
+- No cloud reviewer is configured on this machine. The local reviewer is
+  Step 5.5's only provider, so today its whole run adds to the review
+  (median review, fix loops included: 36 minutes).
+- External review waits for Steps 4 and 5 only because of the secret-skip
+  rule, which protects against sending a secret to a cloud provider. A
+  reviewer that sends nothing off the machine could start at Step 2 in the
+  background, like `/security`, and in the median review finish unseen.
+
+Changes:
+
+1. **Time.** The gate is 10 minutes end to end on every corpus case. Within
+   it, wall time is a cost reported beside quality, not a pass/fail line.
+   What it costs in production depends on the integration: all of it at
+   Step 5.5 as today; nothing below the time to Step 5.5 if zat.env
+   launches the local reviewer at Step 2 (`integration/integration-guide.md`).
+2. **Elimination.** A config is dropped only for a hard limit (fit, format,
+   the 10-minute gate) or when it is dominated: no better on judged recall
+   and worse on noise or time. Configs set aside under the 270 s gate are
+   reopened (Qwen3.8-27B, Qwen4 with reasoning, Gemma 4 with a 4K thinking
+   budget, Flint).
+3. **Overhead.** Noise is counted as judged-invalid findings per review,
+   the cost Step 6 pays for each one. Levers that cut it (a verification
+   pass, filtering) are in scope.
+4. **Inference path.** For finalists, the serving configuration (engine,
+   quantization, speculative decoding, slots, batch sizes) is part of the
+   search and is measured on the same suites.
+
+Ranking stays: judged recall, then judged-invalid findings per review, then
+time.
