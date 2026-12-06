@@ -7,7 +7,7 @@ is what ships.
 import time
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
-from . import annotate, chunking, client, findings
+from . import annotate, chunking, client, findings, vote
 
 
 def chunk_budget(profile, system_tokens):
@@ -40,6 +40,14 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
     # The bench turns this off: needle cases share haystack files, and a
     # warm prefix cache would make later cases look faster than production.
     params["cache_prompt"] = cache_prompt
+    # Several samples per chunk, merged by agreement (zlr/vote.py). The
+    # server processes the prompt once and decodes the samples in parallel
+    # slots, so each request occupies `samples` slots.
+    samples = profile.get("samples", 1)
+    min_votes = profile.get("vote", 1)
+    if samples > 1:
+        params["n"] = samples
+    workers = max(1, profile["slots"] // samples)
 
     def run(i):
         t = time.monotonic()
@@ -50,7 +58,7 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
         return i, r
 
     complete = True
-    pool = ThreadPoolExecutor(max_workers=profile["slots"])
+    pool = ThreadPoolExecutor(max_workers=workers)
     try:
         pending = {pool.submit(run, i) for i in range(len(chunks))}
         while pending:
@@ -77,9 +85,13 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
         # them on its own and the socket closes when they return.
         pool.shutdown(wait=complete, cancel_futures=True)
 
+    for r in records:
+        if r and samples > 1:
+            kept = vote.vote([findings.parse(c) for c in r["contents"]], min_votes)
+            r["content"] = "\n".join(findings.format_finding(f) for f in kept)
     outputs = [r["content"] for r in records if r]
     for r in records:
-        if r and r["finish_reason"] == "length":
+        if r and "length" in r.get("finish_reasons", [r["finish_reason"]]):
             notes.append("A chunk hit its output cap; its findings may be cut short")
             break
     return {
@@ -87,11 +99,13 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
         "chunks": [
             {"chars": len(c), "prompt_tokens": r["prompt_tokens"] if r else None,
              "completion_tokens": r["completion_tokens"] if r else None,
-             "reasoning_chars": len(r["reasoning"]) if r else None,
-             "finish": r["finish_reason"] if r else "not-run",
+             "reasoning_chars": r.get("reasoning_chars", len(r["reasoning"])) if r else None,
+             "finish": ("length" if "length" in r.get("finish_reasons", [r["finish_reason"]])
+                        else r["finish_reason"]) if r else "not-run",
              "wall": r["wall"] if r else None,
              "timings": r["timings"] if r else None,
-             "content": r["content"] if r else None}
+             "content": r["content"] if r else None,
+             "samples": r["contents"] if r and samples > 1 else None}
             for c, r in zip(chunks, records)],
         "notes": notes,
         "wall": time.monotonic() - t0,

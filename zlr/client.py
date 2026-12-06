@@ -76,21 +76,26 @@ def chat(sock_path, messages, params, timeout=600.0):
     """One non-streaming chat completion.
 
     Returns a dict: content, reasoning, prompt_tokens, completion_tokens,
-    finish_reason, and the server's raw timings block.
+    finish_reason, and the server's raw timings block; contents and
+    finish_reasons list every completion when params ask for several ("n").
     """
     body = {"messages": messages, "stream": False, **params}
     status, data = request(sock_path, "POST", "/v1/chat/completions", body,
                            timeout=timeout)
     if status != 200:
         raise ServerError(status, data)
-    choice = data["choices"][0]
-    msg = choice.get("message", {})
+    choices = data["choices"]
+    msgs = [c.get("message", {}) for c in choices]
     usage = data.get("usage", {})
     return {
-        "content": msg.get("content") or "",
-        "reasoning": msg.get("reasoning_content") or "",
+        "content": msgs[0].get("content") or "",
+        "reasoning": msgs[0].get("reasoning_content") or "",
+        # With "n" > 1 the server returns several completions of one prompt.
+        "contents": [m.get("content") or "" for m in msgs],
+        "reasoning_chars": sum(len(m.get("reasoning_content") or "") for m in msgs),
         "prompt_tokens": usage.get("prompt_tokens", 0),
         "completion_tokens": usage.get("completion_tokens", 0),
-        "finish_reason": choice.get("finish_reason"),
+        "finish_reason": choices[0].get("finish_reason"),
+        "finish_reasons": [c.get("finish_reason") for c in choices],
         "timings": data.get("timings", {}),
     }

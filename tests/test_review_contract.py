@@ -64,7 +64,7 @@ def env(tmp_path, monkeypatch):
             pass
 
 
-def run_review(e, tmp, **extra):
+def run_review(e, tmp, profile_extra="", **extra):
     env = dict(e, **extra)
     # Register the fake profile in-process via a sitecustomize shim.
     shim = tmp / "shim"
@@ -72,7 +72,8 @@ def run_review(e, tmp, **extra):
     (shim / "sitecustomize.py").write_text(
         "from zlr import profiles\n"
         "profiles.PROFILES['test-fake'] = {'model': ('fake/repo', 'm.gguf'),"
-        " 'ctx': 32768, 'slots': 2, 'args': [], 'sampling': {}, 'modes': ['default']}\n")
+        " 'ctx': 32768, 'slots': 2, 'args': [], 'sampling': {}, 'modes': ['default']"
+        + profile_extra + "}\n")
     env["PYTHONPATH"] = f"{shim}:{env['PYTHONPATH']}"
     t = time.monotonic()
     p = subprocess.run([sys.executable, str(REPO / "review.py"),
@@ -142,3 +143,13 @@ def test_missing_model_fails_open(env):
     p, _ = run_review(e, tmp, HF_HUB_CACHE=str(tmp / "nowhere"))
     assert p.returncode == 0 and p.stdout == ""
     assert "unusable" in p.stderr
+
+
+def test_samples_merged_by_vote(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, profile_extra=", 'ctx': 65536, 'slots': 4, 'samples': 3, 'vote': 2",
+                      FAKE_MODE="vote")
+    assert p.returncode == 0, p.stderr
+    lines = p.stdout.strip().splitlines()
+    assert lines == ["[WARN] src/a.py:1 -- fake finding",
+                     "[WARN] src/b.py:1 -- fake finding"], p.stdout + p.stderr

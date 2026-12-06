@@ -242,6 +242,9 @@ def run(args):
         prof["annotate"] = True
     if args.spec_type:
         prof["spec_type"] = args.spec_type
+    if args.samples:
+        prof["samples"] = args.samples
+        prof["vote"] = args.vote or args.samples
     if args.request:
         prof["request"].update(json.loads(args.request))
     label = args.label or f"{args.profile}-{prof['mode']}"
@@ -317,7 +320,9 @@ def run(args):
                            "m": m,
                            "findings": [findings.format_finding(f) for f in r["findings"]],
                            "notes": r["notes"],
-                           "raw": [ch["content"] for ch in r["chunks"]]}
+                           "raw": [ch["content"] for ch in r["chunks"]],
+                           "raw_samples": [ch.get("samples") for ch in r["chunks"]]
+                                          if prof.get("samples", 1) > 1 else None}
                     rows.append(row)
                     tag = ""
                     if c["truth"]:
@@ -340,6 +345,7 @@ def run(args):
     result = {"label": label, "profile": args.profile, "mode": prof["mode"],
               "server_argv": server.build_argv(prof, "SOCK")[1:],
               "request": prof["request"], "annotate": bool(prof.get("annotate")),
+              "samples": prof.get("samples", 1), "vote": prof.get("vote", 1),
               "load_s": round(load_s, 1),
               "vram_mib": vram, "fit_estimate_mib": fit, "gpu_need_mib": need,
               "repeat": args.repeat,
@@ -374,6 +380,8 @@ def main():
     ap.add_argument("--request", help="JSON merged into the request params")
     ap.add_argument("--no-draft", action="store_true")
     ap.add_argument("--cases", help="comma-separated case names to run (e.g. a timing set)")
+    ap.add_argument("--samples", type=int, help="completions per chunk, merged by vote")
+    ap.add_argument("--vote", type=int, help="samples that must agree (default: all)")
     ap.add_argument("--spec-type", help="llama-server --spec-type with the profile's draft")
     ap.add_argument("--annotate", action="store_true",
                     help="number diff lines with new-file line numbers (zlr/annotate.py)")

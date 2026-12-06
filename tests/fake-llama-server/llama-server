@@ -8,6 +8,8 @@ process that is one. Behavior is set by FAKE_MODE:
   slow   every chat sleeps FAKE_SLEEP seconds first
   crash  exit 3 before listening
   messy  findings wrapped in markdown list/bold noise
+  vote   with "n" > 1, every completion carries one shared finding and the
+         first also carries one of its own (for agreement voting)
 """
 
 import json
@@ -63,8 +65,14 @@ class H(BaseHTTPRequestHandler):
             line = f"[WARN] {path}:1 -- fake finding"
             if MODE == "messy":
                 line = f"- **[WARN]** `{path}:1` - fake finding"
+            n = int(req.get("n", 1))
+            contents = [line] * n
+            if MODE == "vote":
+                contents = [line + (f"\n[WARN] {path}:40 -- lone finding" if i == 0 else "")
+                            for i in range(n)]
             return self._send(200, {
-                "choices": [{"message": {"content": line}, "finish_reason": "stop"}],
+                "choices": [{"message": {"content": c}, "finish_reason": "stop"}
+                            for c in contents],
                 "usage": {"prompt_tokens": len(user.split()), "completion_tokens": 7},
                 "timings": {"predicted_per_second": 100.0}})
         self._send(404, {})
