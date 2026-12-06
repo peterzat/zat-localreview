@@ -261,6 +261,8 @@ def run(args):
         prof["spec_type"] = args.spec_type
     if args.context:
         prof["context"] = {"pad": 40, "max_lines": 300}
+    if args.hints:
+        prof["hints"] = True
     if args.samples:
         prof["samples"] = args.samples
         prof["vote"] = args.vote or args.samples
@@ -370,7 +372,7 @@ def run(args):
               "server_argv": server.build_argv(prof, "SOCK")[1:],
               "request": prof["request"], "annotate": bool(prof.get("annotate")),
               "samples": prof.get("samples", 1), "vote": prof.get("vote", 1),
-              "context": prof.get("context"),
+              "context": prof.get("context"), "hints": bool(prof.get("hints")),
               "load_s": round(load_s, 1),
               "vram_mib": vram, "fit_estimate_mib": fit, "gpu_need_mib": need,
               "cpu_placement_log": cpu_lines[:5],
@@ -408,6 +410,8 @@ def main():
     ap.add_argument("--cases", help="comma-separated case names to run (e.g. a timing set)")
     ap.add_argument("--context", action="store_true",
                     help="show each file around its change (zlr/context.py)")
+    ap.add_argument("--hints", action="store_true",
+                    help="add review guidance to the user message (zlr/hints.py)")
     ap.add_argument("--samples", type=int, help="completions per chunk, merged by vote")
     ap.add_argument("--vote", type=int, help="samples that must agree (default: all)")
     ap.add_argument("--spec-type", help="llama-server --spec-type with the profile's draft")
