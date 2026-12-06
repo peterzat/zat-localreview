@@ -81,7 +81,7 @@ changes, set `ZLR_DEADLINE` to at least 20 s less.
    timeout, and the Step 5.5 wording to cover a provider that is already
    running.
 
-## 5. Operating notes
+## 4. Operating notes
 
 - One `llama-server` per user, on a Unix socket in
   `$XDG_RUNTIME_DIR/zat-localreview/`. The first review after boot or after an
