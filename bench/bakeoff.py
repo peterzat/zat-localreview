@@ -280,9 +280,12 @@ def run(args):
         if fit and "CUDA0" in fit:
             need = sum(fit["CUDA0"]) + (os.path.getsize(prof["draft"]) // 2**20
                                          if prof.get("draft") else 0)
-            if vram is not None and vram < need:
+            # The estimate counts the draft's whole file (its embeddings may
+            # stay in host memory), so allow for estimation error before
+            # calling it a spill. The real Qwen3.8 spill was about 1.9 GB.
+            if vram is not None and need - vram > 512:
                 print(f"[{label}] WARNING: fit estimate {need} MiB on the GPU, "
-                      f"{vram} MiB in use: about {need - vram} MiB is in host RAM",
+                      f"{vram} MiB in use: part of the model is likely in host RAM",
                       flush=True)
         _, props = client.request(str(sock), "GET", "/props")
         print(f"[{label}] loaded in {load_s:.1f}s, VRAM {vram} MiB, "
