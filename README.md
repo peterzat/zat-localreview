@@ -20,7 +20,7 @@ samples whose findings are all kept (profile `gemma4-union3`, the
 default). On 53 real defects from repos on this machine, 46 of which got
 past `/codereview` when they were written, blind judges found it names 14;
 on defect-free diffs it raises about 3 findings per review that are wrong.
-A 30-file commit takes under a minute and a half. The low-noise alternative,
+The slowest corpus case, a 29-file commit, took 59 s. The low-noise alternative,
 `gemma4-think2k` (2048-token thinking budget), finds about 9.5 with under
 one wrong finding per review, and takes up to 4.5 minutes.
 
