@@ -94,7 +94,7 @@ def pool(args):
     for path in args.files:
         res = json.loads(Path(path).read_text())
         for row in res["rows"]:
-            if row["suite"] not in suites or row["rep"] != 0:
+            if row["suite"] not in suites:
                 continue
             commit = commit_of(row, manifest)
             if not commit:
