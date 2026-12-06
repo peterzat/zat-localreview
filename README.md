@@ -247,8 +247,9 @@ spilled about 2.2 GB to host RAM, so its 301 s is pessimistic). North Mini
 Code with a 1024-token budget raised 52 findings per commit and 27 per
 defect-free diff, hit its output cap on 215 chunks and took up to 438 s;
 at that volume its recall would not pay for the triage, so it was not
-judged. Devstral Small 2 took 613 s on one case, over the 10-minute gate,
-with no spill (a dense 24B decoding long answers), and was stopped.
+judged. Devstral Small 2 went over the 10-minute gate on 4 of the 60
+cases it reached (11 over 270 s), with no spill (a dense 24B decoding long
+answers), and was stopped.
 
 Judged recall separates what line-window recall could not. Qwen3-Coder's
 1533 findings on defect files named one real defect: it flags generic
