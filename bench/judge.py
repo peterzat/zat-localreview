@@ -143,7 +143,7 @@ def pool(args):
     for commit in sorted(by_commit, key=lambda c: rng.random()):
         group = by_commit[commit]
         rng.shuffle(group)
-        if cur and len(cur) + len(group) > BATCH:
+        if cur and len(cur) + len(group) > args.batch_size:
             batches.append(cur)
             cur = []
         cur += group
@@ -287,6 +287,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pool")
     p.add_argument("files", nargs="+")
+    p.add_argument("--batch-size", type=int, default=BATCH, help="findings per judge batch")
     p.add_argument("--suites", default="clean,real")
     p.add_argument("--seed", type=int, default=0)
     sub.add_parser("score")
