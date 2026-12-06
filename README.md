@@ -292,6 +292,7 @@ findings per review on the 20 defect-free diffs:
 | union of 3 samples | 14 | 3.05 | 1.05 | 59 |
 | 2 of 3 samples agree | 9 | 2.20 | 0.55 | 56 |
 | file context (`zlr/context.py`) | 7 | 1.30 | 0.45 | 83 |
+| union of 3 with file context | 7 | 2.25 | 0.70 | 86 |
 | thinking, 2048-token budget (lines not numbered) | 8 | 0.90 | 0.30 | 286 |
 
 Thinking and the union do not combine within the time gate: 3 samples with
@@ -300,10 +301,15 @@ on a 29-file commit, against the 10-minute gate), generating up to 141K
 tokens for one review.
 
 The union is the recall lever (14 measured against 13.0 predicted). File
-context is a noise lever: showing each file around its change cut invalid
-findings by 45%, and the commonest invalid kind, a name reported undefined
-that is defined earlier in the file, largely disappeared; it doubles the
-prompt tokens. Thinking cuts noise most. One run's judged recall carries
+context is not a free noise lever. On one sample it cut invalid findings by
+45%, and the commonest invalid kind (a name reported undefined that is
+defined earlier in the file) largely disappeared, but recall fell too, and
+with the union it halved: 7 against 14, at the noise of a single sample
+without context. Of the union's 14 finds, the context runs lost 6 and
+gained 1; judges saw findings that named the right bug and then argued
+that a guard prevents it. With the whole file in view the model talks
+itself out of real problems as well as false ones. It doubles the prompt
+tokens as well, so it stays in the code but off. Thinking cuts noise most. One run's judged recall carries
 about 3 defects of binomial noise, and judges disagree on some borderline
 findings (a finding that names the right code but the wrong consequence),
 so single-run differences of 2 or 3 are not evidence.
