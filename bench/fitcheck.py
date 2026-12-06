@@ -25,6 +25,32 @@ from zlr import profiles, server  # noqa: E402
 PASS = {"-ctk", "-ctv", "--cache-type-k", "--cache-type-v", "-ub", "-b", "--swa-full"}
 
 
+def estimate(prof, timeout=120):
+    """{device: (model, context, compute) MiB} from llama-fit-params for a
+    resolved profile, or None if it cannot run. The draft is not included."""
+    args, keep, i = prof["args"], [], 0
+    while i < len(args):
+        if args[i] in PASS and i + 1 < len(args):
+            keep += args[i:i + 2]
+            i += 2
+        else:
+            i += 1
+    binary = Path(server.server_bin()).with_name("llama-fit-params")
+    argv = [str(binary), "-m", prof["model"], "-c", str(prof["ctx"]),
+            "-np", str(prof["slots"]), "-fa", "on", "--fit-target", "512",
+            "--fit-print", "on"] + keep
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    rows = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 4 and all(x.isdigit() for x in parts[1:]):
+            rows[parts[0]] = tuple(int(x) for x in parts[1:])
+    return rows or None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

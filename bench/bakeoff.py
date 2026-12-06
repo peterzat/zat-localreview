@@ -36,6 +36,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from zlr import client, findings, profiles, reviewer, server  # noqa: E402
+import fitcheck  # noqa: E402
 
 BENCH = REPO / "bench"
 CORPUS = BENCH / "corpus"
@@ -265,12 +266,24 @@ def run(args):
     if before is not None and before > 1024:
         sys.exit(f"GPU already has {before} MiB in use; run ./gpu-release or "
                  "stop the other process (the bench assumes an idle card)")
+    # Where --fit means to put it, measured on the idle card. Compared below
+    # with VRAM after load: llama-server logs fit decisions only at trace
+    # level, so a model partly in host RAM is otherwise invisible.
+    fit = fitcheck.estimate(prof)
     t0 = time.monotonic()
     proc = server.start(prof, sock, log_path)
     try:
         server.wait_ready(sock, proc, timeout=600)
         load_s = time.monotonic() - t0
         vram = gpu_mem_used()
+        need = None
+        if fit and "CUDA0" in fit:
+            need = sum(fit["CUDA0"]) + (os.path.getsize(prof["draft"]) // 2**20
+                                         if prof.get("draft") else 0)
+            if vram is not None and vram < need:
+                print(f"[{label}] WARNING: fit estimate {need} MiB on the GPU, "
+                      f"{vram} MiB in use: about {need - vram} MiB is in host RAM",
+                      flush=True)
         _, props = client.request(str(sock), "GET", "/props")
         print(f"[{label}] loaded in {load_s:.1f}s, VRAM {vram} MiB, "
               f"{len(cases)} cases x {args.repeat}", flush=True)
@@ -325,7 +338,8 @@ def run(args):
               "server_argv": server.build_argv(prof, "SOCK")[1:],
               "request": prof["request"], "annotate": bool(prof.get("annotate")),
               "load_s": round(load_s, 1),
-              "vram_mib": vram, "repeat": args.repeat,
+              "vram_mib": vram, "fit_estimate_mib": fit, "gpu_need_mib": need,
+              "repeat": args.repeat,
               "llama_cpp": subprocess.run([str(server.server_bin()), "--version"],
                                           capture_output=True, text=True).stderr.strip().splitlines()[:1],
               "template_caps": {k: v for k, v in (props or {}).items()

@@ -232,10 +232,13 @@ slot fell to about 6 tokens/s for only a small gain in aggregate decode,
 and a review's wall time is set by its longest chunk, which got longer. On
 this card's bandwidth a dense 27B cannot review a 30-file change in 270 s,
 and production branch diffs are often larger than these single commits.
-That 8-slot run is confounded, though: its log shows `--fit` moved at least
-one layer to the CPU (an explicit `-c` leaves fit nothing to shrink but
-layers), and fit is silent about a hybrid model's recurrent layers, so the
-4-slot run may also have had some off the GPU. `bench/fitcheck.py` checks
-placement on an idle card; the Qwen3.8 re-run uses a q8 KV cache, which
-halves the KV memory and keeps every layer on the GPU. Flint 1.1 Q3's log
-also shows tensors placed on the CPU.
+Both Qwen3.8 timings are pessimistic, though. With `-c` set explicitly,
+`--fit` cannot shrink the context and moves layers to the CPU instead, and
+it says so only at trace level. `bench/fitcheck.py` asks llama-fit-params
+on an idle card: at 4 slots with an f16 KV cache Qwen3.8 needs 20004 MiB
+on the GPU before its 1311 MiB MTP draft, about 21.3 GB in all, and the run
+held 19.4 GB, so roughly 1.9 GB of it ran from host RAM; at 8 slots it
+needed 22.3 GB. With a q8 KV cache it needs about 19.4 GB and fits, so the
+re-run uses q8. Flint 1.1 Q3 (19840 MiB) also spilled a little. Every
+bakeoff run now records the fit estimate beside the VRAM it got and warns
+when the model did not fit.
