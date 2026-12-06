@@ -207,7 +207,18 @@ bug.
 | Gemma 4 26B-A4B, thinking off, diff lines numbered | 9/53 | 31/53 | 17.8 | 7.6 / 29 | 2.8 | 44 |
 | Gemma 4 26B-A4B, thinking with a 2048-token budget | 8/53 | 8/53 | 8.1 | 3.3 / 14 | 1.1 | 286 |
 | Qwen4-35B-A3B, reasoning low | stopped | | | | | 317 |
+| Nemotron 3.5 Lightning 30B-A3B, thinking off, lines numbered | 10/53 | 42/53 | | 41.0 / 152 | 13.5 | 92 |
+| gpt-oss-20b, reasoning low, lines numbered | 3/53 | 7/53 | 5.8 | 2.0 / 12 | 0.6 | 38 |
 | Flint 1.1 Q3, reasoning unbounded | stopped | | | | | 341 |
+
+Nemotron 3.5 Lightning matches one Gemma 4 sample on judged recall (10)
+with five times the findings (41 per commit, up to 152), so it is
+dominated. gpt-oss-20b is quiet (0.6 judged-invalid findings per review)
+because it finds little (3 of 53); Gemma 4 with a thinking budget is
+nearly as quiet and finds almost three times as much. North Mini Code
+always reasons: unbounded, it generated 40 to 43K tokens per 8-file diff
+(440 to 496 s) with about 2.4 GB in host RAM, so it is re-screened with a
+1024-token budget and a q8 KV cache.
 
 Judged recall separates what line-window recall could not. Qwen3-Coder's
 1533 findings on defect files named one real defect: it flags generic
