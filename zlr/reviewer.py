@@ -13,12 +13,17 @@ from . import annotate, chunking, client, findings, vote
 def chunk_budget(profile, system_tokens):
     """Tokens one chunk's user message may use.
 
-    The KV cache is unified across slots, so all slots running at once must
-    fit together: each gets ctx/slots, less the system prompt and the
-    request's output allowance (reasoning plus answer).
+    The KV cache is unified across slots, so all requests running at once
+    must fit together. A request with several samples processes its prompt
+    once and the server shares those cells with the child slots, so it needs
+    one prompt plus one output allowance (reasoning plus answer) per sample.
+    With one sample per request this is ctx/slots, less the system prompt
+    and the output allowance.
     """
-    per_slot = profile["ctx"] // profile["slots"]
-    return per_slot - system_tokens - profile["request"]["max_tokens"]
+    samples = profile.get("samples", 1)
+    concurrent = max(1, profile["slots"] // samples)
+    return (profile["ctx"] // concurrent - system_tokens
+            - samples * profile["request"]["max_tokens"])
 
 
 def review(sock, profile, system_prompt, user_input, deadline=None,
