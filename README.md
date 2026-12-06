@@ -245,16 +245,18 @@ answer, so some chunks run to the 1536-token cap. At 8 slots (q8 KV cache,
 16K tokens per slot) it was slower, not faster: on the 28 cases both
 configs ran, 2088 s against 1806 s, and a 13-file diff took 272 s. Each
 slot fell to about 6 tokens/s for only a small gain in aggregate decode,
-and a review's wall time is set by its longest chunk, which got longer. On
-this card's bandwidth a dense 27B cannot review a 30-file change in 270 s,
-and production branch diffs are often larger than these single commits.
-Both Qwen3.8 timings are pessimistic, though. With `-c` set explicitly,
+and a review's wall time is set by its longest chunk, which got longer.
+Both of those Qwen3.8 timings turned out to be wrong, though, and the
+conclusion drawn from them (that a dense 27B cannot review a 30-file change
+in 270 s here) with them. With `-c` set explicitly,
 `--fit` cannot shrink the context and moves layers to the CPU instead, and
 it says so only at trace level. `bench/fitcheck.py` asks llama-fit-params
 on an idle card: at 4 slots with an f16 KV cache Qwen3.8 needs 20004 MiB
 on the GPU before its 1311 MiB MTP draft, about 21.3 GB in all, and the run
 held 19.4 GB, so roughly 1.9 GB of it ran from host RAM; at 8 slots it
-needed 22.3 GB. With a q8 KV cache it needs about 19.4 GB and fits, so the
-re-run uses q8. Flint 1.1 Q3 (19840 MiB) also spilled a little. Every
+needed 22.3 GB. With a q8 KV cache it needs about 19.4 GB and fits, and
+the re-run with every layer on the GPU reviewed the 32-file commit in 129 s
+(370 s spilled) and the 13-file one in 126 s (242 s); on the 39 cases first
+compared, 1534 s against 2474 s. Flint 1.1 Q3 (19840 MiB) also spilled a little. Every
 bakeoff run now records the fit estimate beside the VRAM it got and warns
 when the model did not fit.
