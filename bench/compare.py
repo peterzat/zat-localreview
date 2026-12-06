@@ -47,7 +47,8 @@ def row_for(res):
             out[s] = round(statistics.mean(per_rep(rows, s, "actionable")) / n, 1)
     walls = [r["wall"] for r in rows]
     out["wall_max"] = round(max(walls))
-    out["over"] = sum(w > 270 for w in walls)
+    out["over"] = sum(w > 270 for w in walls)  # zat.env's 300 s kill, today
+    out["over600"] = sum(w > 600 for w in walls)  # PROTOCOL.md amendment 2 gate
     tps = [r["decode_tps"] for r in rows if r.get("decode_tps")]
     out["tps"] = round(statistics.median(tps)) if tps else None
     acc = [r["draft_accept"] for r in rows if r.get("draft_accept")]
@@ -59,7 +60,7 @@ def row_for(res):
 COLS = [("label", "config"), ("needle", "needle"), ("defects", "defects (near)"),
         ("defects_exact", "exact"), ("fixtures", "fixture defects"),
         ("fix_fp", "clean fixtures flagged"), ("real", "act/real diff"),
-        ("clean", "act/clean diff"), ("wall_max", "max wall s"), ("over", ">270s"),
+        ("clean", "act/clean diff"), ("wall_max", "max wall s"), ("over", ">270s"), ("over600", ">600s"),
         ("tps", "decode t/s"), ("mtp", "MTP accept"), ("capped", "capped"),
         ("vram", "VRAM MiB")]
 
