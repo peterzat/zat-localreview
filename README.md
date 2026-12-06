@@ -305,6 +305,14 @@ findings per review on the 20 defect-free diffs:
 | file context (`zlr/context.py`) | 7 | 1.30 | 0.45 | 83 |
 | union of 3 with file context | 7 | 2.25 | 0.70 | 86 |
 | thinking, 2048-token budget (lines not numbered) | 8 | 0.90 | 0.30 | 286 |
+| thinking, 2048-token budget | 11 | 0.85 | 0.10 | 273 |
+
+Over its two runs, thinking with a 2048-token budget found 9.5 defects on
+average, the same as one sample without thinking (9.6), with 60% fewer
+invalid findings (0.88 per review against 2.3) at about five times the
+worst-case time (273 to 286 s against 44 s). It is the low-noise
+operating point; the union of 3 samples is the high-recall one (about 45%
+more defects, about a third more invalid findings, under a minute).
 
 Thinking and the union do not combine within the time gate: 3 samples with
 a 2048-token thinking budget took 283 to 613 s on the largest cases (613 s
