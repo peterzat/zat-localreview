@@ -162,268 +162,155 @@ over long sessions.
 
 ## Choosing the model
 
-The decision rule is `bench/PROTOCOL.md`, written before any candidate
-results were read: gates on time (every case within 270 s), output format
-and fit, then ranking by recall on real defects, needle recall, noise on
-defect-free diffs, and fixture precision.
+The decision rule is `bench/PROTOCOL.md`, written before any results were
+read, and its two amendments, made after (each says why): rank by judged
+recall rather than line-window recall (amendment 1), and set the gates from
+how `/codereview` actually runs, with a 10-minute ceiling instead of 270 s
+and elimination only for a hard limit or domination (amendment 2).
 
-### Benchmark suites
+### How candidates were measured
+
+Suites (`bench/bakeoff.py`):
 
 - **defects**: 53 real defects in 51 commits from repos on this machine
-  (Python, shell, Swift), each with the commit that introduced it, the
-  commit that fixed it, and a line window. A hit is an actionable finding on
-  the right file within 3 lines of the window. Private repos' diffs are
-  materialized locally and never committed.
-- **clean**: 18 commits with no later fix; actionable findings here are
-  mostly noise.
-- **needle**: one known bug planted at the head, middle and tail of three
-  large branch diffs (the August test that exposed the recall collapse of
-  single-prompt review).
-- **fixtures**: 12 synthetic diffs (7 with a planted defect, 5 clean).
-- **real**: two large real branch diffs, for noise and timing.
+  (28 Python, 14 shell, 5 Swift, among others), each with the commit that
+  introduced it, the commit that fixed it, and a line window. 46 of them
+  were introduced after the repo adopted `/codereview`. Diffs from private
+  repos are materialized in `bench/cache/` and never committed.
+- **clean**: 18 commits with no later fix, and **real**: two large branch
+  diffs. Findings here are judged for precision.
+- **needle** (a planted bug at the head, middle and tail of three large
+  branch diffs) and **fixtures** (12 synthetic diffs): sanity checks. Every
+  modern candidate passed them, so they do not rank anything.
 
-### Candidates
+Scoring:
 
-| Profile | Model | Weights | Notes |
-|---|---|---|---|
-| `qwen25-coder-14b` | Qwen2.5-Coder-14B-Instruct | Q4_K_M | incumbent, baseline |
-| `qwen3-coder-30b-a3b` | Qwen3-Coder-30B-A3B-Instruct | UD-Q4_K_XL | MoE, full attention |
-| `gemma4-26b-a4b` | Gemma 4 26B-A4B | UD-Q4_K_XL + MTP | MoE, sliding-window attention |
-| `qwen38-27b` | Qwen3.8-27B | UD-Q4_K_M + MTP | dense, hybrid attention |
-| `qwen38-27b-fable5` | Qwen3.8-27B Fable-5 coding distill | Q4_K_M | community fine-tune |
-| `qwen4-35b-a3b` | Qwen4-35B-A3B | UD-Q4_K_S + MTP | MoE, hybrid; some experts in host RAM |
-| `flint-1.1`, `flint-1.1-q4` | Flint 1.1 | UD-Q3_K_XL, Q4_K_M | |
-| `nemotron35-lightning` | Nemotron 3.5 Lightning 30B-A3B | Q4_0 + MTP | |
-| `north-mini-code` | North Mini Code 1.0 | UD-Q4_K_XL | |
-| `devstral-small-2` | Devstral Small 2 24B | UD-Q4_K_XL | dense |
-| `gpt-oss-20b` | gpt-oss-20b | MXFP4 | reasoning effort low/med/high |
-| `bonsai25-27b` | Ternary Bonsai 2.5 27B | Q2_0 | ternary |
+- **Judged recall.** For each defect, a blind judge (a Claude agent with the
+  repo, the recorded description and the fix commit) decides whether any of
+  a config's findings on that file names the actual bug. Sets are
+  anonymized and shuffled across configs (`bench/judge.py recall-pool`).
+- **Judged precision.** Every actionable finding on the clean and real
+  diffs is labeled defect, minor, invalid or unverifiable by a judge reading
+  the code at that commit (`bench/judge.py pool`). Noise below is invalid
+  findings per review over those 20 diffs: what Step 6 has to reject.
+- **Why not line-window recall.** The original metric counted a defect as
+  found when a finding landed within 3 lines of it. Every config's count
+  matched what its findings would score placed at random on the file's
+  added lines (`bench/breakdown.py --chance`): Gemma 4 19 against 18.0,
+  Qwen3-Coder 36 against 37.5. It measured how many findings a model put on
+  the file, not whether it found the bug.
 
-Not benchmarked:
+### Results
+
+Best measured configuration per model (judged recall of 53; noise per
+defect-free review; findings per defect commit; slowest case):
+
+| Model and config | recall | invalid / review | findings / commit | max wall | verdict |
+|---|---:|---:|---:|---:|---|
+| **Gemma 4 26B-A4B, union of 3 samples, lines numbered** | **14** | 3.05 | 11.1 | 59 s | **default** (`gemma4-union3`) |
+| Gemma 4 26B-A4B, 2048-token thinking, lines numbered | 9.5 (8, 11) | 0.88 | 3.3 | 286 s | alternative (`gemma4-think2k`) |
+| Gemma 4 26B-A4B, one sample | 9.6 (8 to 12, 5 runs) | 2.3 | 7.0 to 7.7 | 44 s | the baseline the levers move |
+| Qwen3.8-27B, thinking off | 8 (11, 5) | 2.7 to 2.85 | 7.8 to 9.2 | 190 s | dominated |
+| Qwen3.8-27B Fable-5 coding distill | 9 | 2.6 | 7.3 | 301 s | dominated |
+| Nemotron 3.5 Lightning 30B-A3B | 10 | 13.5 actionable* | 41 | 92 s | dominated |
+| Qwen4-35B-A3B, thinking off | 4 | 1.2 actionable* | 3.8 | 87 s | does not fit; low recall |
+| gpt-oss-20b, reasoning low | 3 | 0.6 | 2.0 | 38 s | quiet because it finds little |
+| Qwen3-Coder-30B-A3B | 1 | 14.1 actionable* | 51 | 169 s | volume without detection |
+| Qwen2.5-Coder-14B (the August incumbent) | 0 | 0 | 0.1 | 46 s | finds nothing real |
+| North Mini Code 1.0, 1024-token budget | not judged | 26.9 actionable* | 52 | 438 s | volume |
+| Devstral Small 2 24B | stopped | | | over 600 s on 4 cases | over the gate |
+| Flint 1.1, Ternary Bonsai 2.5 27B | pending | | | | |
+
+\* Actionable findings per clean diff, not judged; the volume settles it.
+
+Gemma 4 levers (thinking off and diff lines numbered unless noted):
+
+| Config | recall | invalid / review | minor / review | max wall |
+|---|---:|---:|---:|---:|
+| one sample (mean of 5 runs) | 9.6 | 2.3 | 0.8 | 44 s |
+| union of 3 samples | 14 | 3.05 | 1.05 | 59 s |
+| 2 of 3 samples agree | 9 | 2.20 | 0.55 | 56 s |
+| file context (`zlr/context.py`) | 7 | 1.30 | 0.45 | 83 s |
+| union of 3 with file context | 7 | 2.25 | 0.70 | 86 s |
+| review hints in the prompt (`zlr/hints.py`) | 11 | 2.45 | 0.55 | 43 s |
+| temperature 0.7 (vendor: 1.0) | 11 | 2.35 | 0.80 | 41 s |
+| thinking, 2048-token budget (2 runs) | 9.5 | 0.88 | 0.20 | 286 s |
+| thinking, 2048 tokens, union of 3 | | | | 613 s (over the gate) |
+
+### What the measurements showed
+
+- **The old incumbent was silent, not precise.** Qwen2.5-Coder-14B found
+  all 9 needles and nothing real: 467 of its 473 per-file answers on real
+  code were "No issues found." August kept it for having no false
+  positives.
+- **Volume is not detection.** Qwen3-Coder put 1533 findings on the 53
+  defect files and named one defect; its findings were generic ("missing
+  error handling") or wrong. Nemotron and North Mini Code behave the same
+  way at 41 to 52 findings per commit.
+- **Numbering diff lines fixes citations.** Without it, 6 of Gemma 4's 10
+  correct findings pointed elsewhere, some by hundreds of lines (positions
+  in the diff, not the file). With each line prefixed by its new-file
+  number (`zlr/annotate.py`), it put all 9 needles on the exact line, at 14%
+  more prompt tokens. A finding at the right line is one Step 6 can verify.
+- **Samples of one model find different defects, so the union raises
+  recall.** Over five runs, some defects were found every time and others
+  once or twice; three samples catch more of the occasional ones (predicted
+  13.0, measured 14). Requiring samples to agree drops exactly those, so it
+  does not raise recall (9), and it cuts little noise because the model
+  repeats its mistakes. llama-server decodes the samples from one prefill,
+  so three cost 37% more time, not three times. See "Several samples per
+  file" above.
+- **Thinking cuts noise; context and hints do not help.** A 2048-token
+  thinking budget kept recall (9.5) and cut invalid findings by 60%. Showing
+  the whole file around each change cut noise on one sample but halved the
+  union's recall (14 to 7): with the file in view the model argues itself
+  out of real bugs as well as false ones. Prompt rules aimed at the
+  commonest mistakes changed nothing, and neither did a lower temperature.
+- **Severity carries no signal.** Judges found BLOCKs no more often right
+  than WARNs, so filtering by severity would not cut noise.
+- **Dense models are slow here, and a silent spill made them look slower.**
+  This card reads about 280 GB/s at a 70 W cap; a dense 27B at 4 bits reads
+  15 GB per token. With `-c` set explicitly, llama.cpp's `--fit` moves
+  layers to the CPU instead of shrinking the context, and says so only at
+  trace level: the first Qwen3.8-27B runs had about 1.9 GB in host RAM. With
+  a q8 KV cache it fits, and a 32-file commit took 129 s instead of 370 s.
+  Every bakeoff run now records the fit estimate beside the VRAM it got
+  (`bench/fitcheck.py`). Qwen4-35B-A3B is 56B parameters in all and cannot
+  fit at any quantization.
+- **Serving knobs, Gemma 4.** MTP drafting saves 13% overall (it slows
+  prefill 5% and speeds decode more); adding n-gram drafting changes
+  nothing; a single sample needs 4 slots, three samples 6.
+
+### Why the union
+
+Measured, the choice is between the union (14 of 53, about 3 invalid
+findings per review, under a minute) and thinking (9.5, under one, up to
+4.5 minutes). 46 of the 53 defects were introduced after their repo
+adopted `/codereview`, so they are bugs the rest of the pipeline let
+through, and each extra one the local reviewer names is one nothing else
+caught. The cost of the union's extra noise is about two more findings
+per review for Step 6 to reject, against the 0 to 10 findings the built-in
+`/code-review high` already sends it; judges rejected these with a short
+read of the code. The union is also the faster of the two.
+
+### Limitations
+
+- 53 defects is a small sample. One run's judged recall carries about 3
+  defects of binomial noise, so differences of 2 or 3 between single runs
+  are not evidence; the shipped config has a stability range from repeated
+  runs (pending).
+- Judges are Claude agents, the same family that triages in Step 6, and
+  they disagree on some borderline findings (one that names the right code
+  but the wrong consequence).
+- The corpus is mostly Python and shell from this machine's repos; other
+  languages are thinly covered.
+- The union merges findings by location, so two different problems within
+  2 lines of each other become one.
+- Judged findings on the defect commits that are not the known defect are
+  not scored; some may be real bugs nobody recorded.
+
+### Not benchmarked
 
 - **DeepSeek-V4.1-Flash-Coding** (nace-ai GGUF): 71.8 GB of weights plus a
   110.6 GB engram table. It does not fit in 20 GB of VRAM plus 62 GB of RAM
   at any offered quantization.
-
-### Interim results (one repetition each, December 5)
-
-"near" counts a defect when an actionable finding on its file lands within 3
-lines of it; "at random" is what the same number of findings would score
-placed on the file's added lines at random (`bench/breakdown.py --chance`).
-"judged" is the ranking metric since protocol amendment 1: blind judges
-decided, per defect, whether any of the config's findings names the actual
-bug.
-
-| Config | judged | near | at random | findings per commit (mean / max) | act/clean diff | max wall s |
-|---|---:|---:|---:|---:|---:|---:|
-| Qwen2.5-Coder-14B (the August incumbent) | 0/53 | 0/53 | 0.4 | 0.1 / 4 | 0.0 | 46 |
-| Gemma 4 26B-A4B, thinking off | 10/53 | 19/53 | 18.0 | 7.0 / 26 | 2.5 | 38 |
-| Qwen4-35B-A3B, thinking off | 4/53 | 11/53 | 10.2 | 3.8 / 20 | 1.2 | 87 |
-| Qwen3.8-27B, thinking off, 4 slots | 11/53 | 21/53 | 18.4 | 9.2 / 38 | 3.3 | 370 |
-| Qwen3-Coder-30B-A3B | 1/53 | 36/53 | 37.5 | 51.2 / 320 | 14.1 | 169 |
-| Gemma 4 26B-A4B, thinking off, diff lines numbered | 9/53 | 31/53 | 17.8 | 7.6 / 29 | 2.8 | 44 |
-| Gemma 4 26B-A4B, thinking with a 2048-token budget | 8/53 | 8/53 | 8.1 | 3.3 / 14 | 1.1 | 286 |
-| Qwen4-35B-A3B, reasoning low | stopped | | | | | 317 |
-| Nemotron 3.5 Lightning 30B-A3B, thinking off, lines numbered | 10/53 | 42/53 | | 41.0 / 152 | 13.5 | 92 |
-| gpt-oss-20b, reasoning low, lines numbered | 3/53 | 7/53 | 5.8 | 2.0 / 12 | 0.6 | 38 |
-| Qwen3.8-27B Fable-5 coding distill, thinking off, lines numbered | 9/53 | 25/53 | | 7.3 / 35 | 3.3 | 301 |
-| North Mini Code 1.0, 1024-token reasoning budget, lines numbered | not judged | 32/53 | | 51.6 / 245 | 26.9 | 438 |
-| Devstral Small 2 24B, lines numbered | stopped | | | | | 613 |
-| Flint 1.1 Q3, reasoning unbounded | stopped | | | | | 341 |
-
-Nemotron 3.5 Lightning matches one Gemma 4 sample on judged recall (10)
-with five times the findings (41 per commit, up to 152), so it is
-dominated. gpt-oss-20b is quiet (0.6 judged-invalid findings per review)
-because it finds little (3 of 53); Gemma 4 with a thinking budget is
-nearly as quiet and finds almost three times as much. North Mini Code
-always reasons: unbounded, it generated 40 to 43K tokens per 8-file diff
-(440 to 496 s) with about 2.4 GB in host RAM, so it is re-screened with a
-1024-token budget and a q8 KV cache.
-
-The Qwen3.8-27B Fable-5 coding distill, a community fine-tune, reviews
-like its base: 9 of 53 judged, 2.6 invalid findings per review, against
-one Gemma 4 sample's 9.6 and 2.3, at a dense 27B's speed (its run also
-spilled about 2.2 GB to host RAM, so its 301 s is pessimistic). North Mini
-Code with a 1024-token budget raised 52 findings per commit and 27 per
-defect-free diff, hit its output cap on 215 chunks and took up to 438 s;
-at that volume its recall would not pay for the triage, so it was not
-judged. Devstral Small 2 went over the 10-minute gate on 4 of the 60
-cases it reached (11 over 270 s), with no spill (a dense 24B decoding long
-answers), and was stopped.
-
-Judged recall separates what line-window recall could not. Qwen3-Coder's
-1533 findings on defect files named one real defect: it flags generic
-concerns ("missing error handling for `codereview-marker hash`") or wrong
-ones (`==` instead of `[[ ]]`) near the bug without naming the mechanism.
-Gemma 4 and Qwen3.8-27B are close (10 and 11 of 53 from one run each) and
-find different defects: of the 16 either one caught, they share 5.
-
-**Numbering the diff lines fixes Gemma 4's citations.** With each diff line
-prefixed by its new-file line number (`zlr/annotate.py`), Gemma 4 put all 9
-needle findings on the exact line (0 of 9 without), and its near hits on
-real defects rose from 19 to 31 against an unchanged random baseline of
-about 18, with the same number of findings on the defect files (127 against
-126). Its findings were aimed at the right code all along; the line numbers
-it counted from the hunk headers were what drifted. A finding at the right
-line is one Step 6 can verify where it points.
-
-**Precision on defect-free code.** Blind judges labeled every actionable
-finding the two leaders raised on the 18 clean commits and the 2 real branch
-diffs (`bench/judge.py`), reading the code at each commit:
-
-| Config | findings | defect | minor | invalid |
-|---|---:|---:|---:|---:|
-| Gemma 4 26B-A4B, thinking off | 54 | 0 | 13 | 41 |
-| Gemma 4 26B-A4B, thinking off, diff lines numbered | 61 | 0 | 16 | 45 |
-| Gemma 4 26B-A4B, thinking, 2048-token budget | 24 | 0 | 6 | 18 |
-| Qwen3.8-27B, thinking off, 4 slots | 71 | 0 | 17 | 54 |
-
-Both are wrong about three times in four on code with no known defect; the
-rest are hardening or style points. The invalid findings repeat a few
-patterns: a guard on the same or the previous line overlooked, code
-reported missing from the diff when it is there, shell quoting or escaping
-misread, and findings that argue themselves out of their own claim yet are
-tagged WARN or BLOCK. Severity does not separate them: judges found BLOCKs
-no more often right than WARNs. This is the noise `/codereview` Step 6 has
-to triage. Per review on the 20 defect-free diffs, Gemma 4 sends about 2
-invalid findings, Qwen3.8-27B 2.7, and Gemma 4 with a 2048-token thinking
-budget 0.9, at a judged recall of 8 against 10 (within the run-to-run
-spread below).
-
-**Runs of one model find different defects.** Judged recall from one run is
-8 to 11 of 53 for every leading config, a spread one run cannot resolve
-(about 3 defects of binomial noise). Two Gemma 4 runs that differ only in
-line numbering share 7 of their 10 and 9 finds; the three Gemma 4 runs
-together find 15, and adding Qwen3.8-27B makes 19 of the 20 any config
-found. Sampling variation is large enough that several samples per review
-would raise recall, at a cost in noise that agreement between samples may
-win back.
-
-Three more Gemma 4 runs (thinking off, lines numbered) measured it
-(`bench/ensemble.py`, which clusters the samples' findings by file and line
-and scores each rule from the judges' verdicts):
-
-| Rule | judged recall | findings per commit | invalid per review | minor per review |
-|---|---:|---:|---:|---:|
-| one sample (each of 3) | 12, 9, 8 | 7.2 to 7.7 | 2.25 to 2.45 | 0.75 to 0.85 |
-| union of 3 | 14 | 11.4 | 3.45 | 0.95 |
-| at least 2 of 3 agree | 12 | 6.9 | 2.20 | 0.65 |
-| all 3 agree | 10 | 4.3 | 1.65 | 0.45 |
-
-That one trio overstated voting. Estimating each defect's detection rate
-from all five single-sample Gemma 4 runs instead: 37 defects were never
-found, 6 were found in at least 4 of 5 runs, and 6 only once or twice. The
-expected recall of one sample is 9.6; of the union of 3 samples, 13.0; of
-"2 of 3 agree", 9.4; of "all 3", 6.5. A production run with 2-of-3 voting
-found 9. Agreement keeps what the model finds reliably and drops what it
-finds now and then, so it does not raise recall, and it cuts little noise
-because models repeat their mistakes: judges found the same false claim
-(an undefined variable that is a struct property, `exit 0` read as
-"allow") in several samples. The union is the recall lever, at about 50%
-more noise. llama-server's `n_cmpl` decodes several completions from one
-prefill, so 3 samples on 6 slots took 37% longer than one sample on the 7
-largest cases (218 s against 159 s), not three times as long.
-
-**Levers, measured on Gemma 4 (thinking off unless noted; diff lines
-numbered).** Judged recall on 53 real defects; judged-invalid and minor
-findings per review on the 20 defect-free diffs:
-
-| Config | judged recall | invalid / review | minor / review | max wall s |
-|---|---:|---:|---:|---:|
-| one sample (mean of 5 runs) | 9.6 | 2.3 | 0.8 | 44 |
-| union of 3 samples | 14 | 3.05 | 1.05 | 59 |
-| 2 of 3 samples agree | 9 | 2.20 | 0.55 | 56 |
-| file context (`zlr/context.py`) | 7 | 1.30 | 0.45 | 83 |
-| union of 3 with file context | 7 | 2.25 | 0.70 | 86 |
-| review hints in the prompt (`zlr/hints.py`) | 11 | 2.45 | 0.55 | 43 |
-| temperature 0.7 (vendor: 1.0) | 11 | 2.35 | 0.80 | 41 |
-| thinking, 2048-token budget (lines not numbered) | 8 | 0.90 | 0.30 | 286 |
-| thinking, 2048-token budget | 11 | 0.85 | 0.10 | 273 |
-
-Over its two runs, thinking with a 2048-token budget found 9.5 defects on
-average, the same as one sample without thinking (9.6), with 60% fewer
-invalid findings (0.88 per review against 2.3) at about five times the
-worst-case time (273 to 286 s against 44 s). It is the low-noise
-operating point; the union of 3 samples is the high-recall one (about 45%
-more defects, about a third more invalid findings, under a minute).
-
-Two cheaper levers did nothing measurable. Four rules aimed at the
-commonest invalid kinds (do not call a name undefined unless the diff
-removes it; look for the guard; name the trigger; drop findings your own
-reasoning dismisses) left noise where it was, 2.45 invalid per review, and
-judges still saw the same mistakes. Temperature 0.7 instead of Gemma's 1.0
-left it at 2.35. Recall in both (11) is inside the single-sample spread
-(8 to 12). Both stay off; the profile keeps the vendor's sampling.
-
-Thinking and the union do not combine within the time gate: 3 samples with
-a 2048-token thinking budget took 283 to 613 s on the largest cases (613 s
-on a 29-file commit, against the 10-minute gate), generating up to 141K
-tokens for one review.
-
-The union is the recall lever (14 measured against 13.0 predicted). File
-context is not a free noise lever. On one sample it cut invalid findings by
-45%, and the commonest invalid kind (a name reported undefined that is
-defined earlier in the file) largely disappeared, but recall fell too, and
-with the union it halved: 7 against 14, at the noise of a single sample
-without context. Of the union's 14 finds, the context runs lost 6 and
-gained 1; judges saw findings that named the right bug and then argued
-that a guard prevents it. With the whole file in view the model talks
-itself out of real problems as well as false ones. It doubles the prompt
-tokens as well, so it stays in the code but off. Thinking cuts noise most. One run's judged recall carries
-about 3 defects of binomial noise, and judges disagree on some borderline
-findings (a finding that names the right code but the wrong consequence),
-so single-run differences of 2 or 3 are not evidence.
-
-Qwen3.8-27B's clean re-run (every layer on the GPU, q8 KV cache, lines
-numbered) found 5 of 53, against 11 in its first run: 8 on average over
-two runs, against Gemma 4's 9.6 over five, with more noise (2.85 invalid
-per review) at three times the time. Under amendment 2 it is dominated.
-
-**Line-window recall measured volume, not detection.** Every config's near
-count matches its random baseline. Most defect commits are small, so a
-3-line margin covers much of a file's added lines, and any finding on the
-right file tends to count. Qwen3-Coder's 36 came from 1533 findings on 53
-defect files, up to 320 findings on one commit, much of it filler ("does
-not handle complex numbers"; "potential division by zero ... though guard
-clause prevents this"). The ranking metric is now judged recall: blind
-judges decide, per defect, whether any of a config's findings names the
-actual bug (`bench/PROTOCOL.md`, amendment 1).
-
-The incumbent finds planted bugs (9/9 needles, 7/9 fixture defects) and
-nothing real: 467 of its 473 per-file answers on the defect, clean and real
-suites were "No issues found.", and none of its 8 findings on defect commits
-was near a known defect. August kept it for having no false positives; on
-real defects that precision came from silence.
-
-Qwen4 with reasoning at `low` fails the time gate: on a 15-file branch diff
-it took 317 s. With thinking off it is within budget, but fit places part of
-its experts in host RAM, and it takes three to four times as long as Gemma 4
-on the same needle diffs.
-
-Flint 1.1 always reasons; its template has no switch or effort level. Left
-unbounded it filled the 8192-token cap on most chunks and took 341 s on an
-8-file diff, so it is re-screened with a 1024-token reasoning budget.
-
-Qwen3.8-27B put every needle finding on the exact line, but it fails the
-time gate at 4 slots: commits
-touching 29 and 32 files took 311 s and 370 s. As a dense 27B it decodes at
-about 10 tokens/s per slot, and with thinking off it reasons out loud in its
-answer, so some chunks run to the 1536-token cap. At 8 slots (q8 KV cache,
-16K tokens per slot) it was slower, not faster: on the 28 cases both
-configs ran, 2088 s against 1806 s, and a 13-file diff took 272 s. Each
-slot fell to about 6 tokens/s for only a small gain in aggregate decode,
-and a review's wall time is set by its longest chunk, which got longer.
-Both of those Qwen3.8 timings turned out to be wrong, though, and the
-conclusion drawn from them (that a dense 27B cannot review a 30-file change
-in 270 s here) with them. With `-c` set explicitly,
-`--fit` cannot shrink the context and moves layers to the CPU instead, and
-it says so only at trace level. `bench/fitcheck.py` asks llama-fit-params
-on an idle card: at 4 slots with an f16 KV cache Qwen3.8 needs 20004 MiB
-on the GPU before its 1311 MiB MTP draft, about 21.3 GB in all, and the run
-held 19.4 GB, so roughly 1.9 GB of it ran from host RAM; at 8 slots it
-needed 22.3 GB. With a q8 KV cache it needs about 19.4 GB and fits, and
-the re-run with every layer on the GPU reviewed the 32-file commit in 129 s
-(370 s spilled) and the 13-file one in 126 s (242 s); on the 39 cases first
-compared, 1534 s against 2474 s. Flint 1.1 Q3 (19840 MiB) also spilled a little. Every
-bakeoff run now records the fit estimate beside the VRAM it got and warns
-when the model did not fit.
