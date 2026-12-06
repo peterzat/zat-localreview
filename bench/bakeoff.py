@@ -286,7 +286,7 @@ def run(args):
             # The estimate counts the draft's whole file (its embeddings may
             # stay in host memory), so allow for estimation error before
             # calling it a spill. The real Qwen3.8 spill was about 1.9 GB.
-            if vram is not None and need - vram > 512:
+            if vram is not None and need - vram > 1024:
                 print(f"[{label}] WARNING: fit estimate {need} MiB on the GPU, "
                       f"{vram} MiB in use: part of the model is likely in host RAM",
                       flush=True)
@@ -339,8 +339,12 @@ def run(args):
         server.stop(proc)
         if sock.exists():
             sock.unlink()
-    log_lines = [l for l in log_path.read_text(errors="replace").splitlines()
-                 if LOG_KEEP.search(l)][:80]
+    log_text = log_path.read_text(errors="replace")
+    log_lines = [l for l in log_text.splitlines() if LOG_KEEP.search(l)][:80]
+    # What the server itself says about CPU placement (an MoE spill logs
+    # tensor overrides; an attention layer on the CPU logs a warning).
+    cpu_lines = [l for l in log_text.splitlines()
+                 if "overrides to CPU" in l or "assigned to device CPU" in l]
     summary = summarize(rows)
     result = {"label": label, "profile": args.profile, "mode": prof["mode"],
               "server_argv": server.build_argv(prof, "SOCK")[1:],
@@ -348,6 +352,7 @@ def run(args):
               "samples": prof.get("samples", 1), "vote": prof.get("vote", 1),
               "load_s": round(load_s, 1),
               "vram_mib": vram, "fit_estimate_mib": fit, "gpu_need_mib": need,
+              "cpu_placement_log": cpu_lines[:5],
               "repeat": args.repeat,
               "llama_cpp": subprocess.run([str(server.server_bin()), "--version"],
                                           capture_output=True, text=True).stderr.strip().splitlines()[:1],
