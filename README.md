@@ -14,8 +14,19 @@ llama.cpp now has multi-token-prediction drafting and Unix-socket serving.
 
 ## Status
 
-Model selection is in progress. `review.py` ships a placeholder profile
-until the bakeoff in `bench/` decides. Interim results are below.
+The reviewer is **Gemma 4 26B-A4B** (unsloth UD-Q4_K_XL GGUF with its MTP
+draft), thinking off, diff lines numbered, each file reviewed by three
+samples whose findings are all kept (profile `gemma4-union3`, the
+default). On 53 real defects from repos on this machine, 46 of which got
+past `/codereview` when they were written, blind judges found it names 14;
+on defect-free diffs it raises about 3 findings per review that are wrong.
+A 30-file commit takes under a minute and a half. The low-noise alternative,
+`gemma4-think2k` (2048-token thinking budget), finds about 9.5 with under
+one wrong finding per review, and takes up to 4.5 minutes.
+
+The choice, the measurements behind it, and the candidates that lost are
+under "Choosing the model". `bench/PROTOCOL.md` is the decision rule and its
+two amendments.
 
 ## Install
 
@@ -32,9 +43,15 @@ Then configure zat.env per `integration/integration-guide.md`.
 2. `review.py` starts (or reuses) one `llama-server` per user on a Unix
    socket in `$XDG_RUNTIME_DIR/zat-localreview/`. An idle server unloads the
    model after 30 minutes and reloads it on the next request.
-3. The diff is split per file (per hunk for files too large for a slot), each
-   chunk gets the commit preamble, and chunks run in parallel, one per slot.
-4. Findings are normalized to `[SEVERITY] file:line -- description`, merged,
+3. Each diff line is prefixed with its line number in the new file
+   (`zlr/annotate.py`), so the model copies line numbers instead of
+   counting them from hunk headers.
+4. The diff is split per file (per hunk for files too large for a request),
+   each chunk gets the commit preamble, and chunks run in parallel.
+5. Each chunk is answered three times from one prompt (llama-server's `n`),
+   and every finding any answer raised is kept, with findings at the same
+   file and line merged (`zlr/vote.py`; see below).
+6. Findings are normalized to `[SEVERITY] file:line -- description`, merged,
    and printed. At 270 s `review.py` returns what it has, because zat.env
    discards the output of a provider it kills at 300 s.
 

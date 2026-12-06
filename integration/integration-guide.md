@@ -11,7 +11,7 @@ In `~/.config/claude-reviewers/.env` (owned by `zat.env-install.sh`):
 # --- Local ---
 LOCAL_REVIEW_SCRIPT=${HOME}/src/zat-localreview/review.py
 LOCAL_REVIEW_VENV=${HOME}/src/zat-localreview/.venv
-LOCAL_MODEL=MODEL_NAME_FROM_README
+LOCAL_MODEL="Gemma 4 26B-A4B (3-sample union)"
 ```
 
 `review-external.sh` sources this file under `set -a`, so the optional
@@ -19,7 +19,7 @@ LOCAL_MODEL=MODEL_NAME_FROM_README
 
 | Variable | Default | Effect |
 |---|---|---|
-| `ZLR_PROFILE` | `review.py` `DEFAULT_PROFILE` | model profile from `zlr/profiles.py` |
+| `ZLR_PROFILE` | `gemma4-union3` | model profile from `zlr/profiles.py`; `gemma4-think2k` is the low-noise alternative |
 | `ZLR_MODE` | profile's first mode | reasoning mode (`off`, `low`, ...) |
 | `ZLR_DEADLINE` | 270 | seconds before `review.py` returns partial findings |
 | `ZLR_SLEEP_IDLE` | 1800 | idle seconds before the server unloads the model |
