@@ -18,8 +18,9 @@ The reviewer is **Gemma 4 26B-A4B** (unsloth UD-Q4_K_XL GGUF with its MTP
 draft), thinking off, diff lines numbered, each file reviewed by three
 samples whose findings are all kept (profile `gemma4-union3`, the
 default). On 53 real defects from repos on this machine, 46 of which got
-past `/codereview` when they were written, blind judges found it names 14;
-on defect-free diffs it raises about 3 findings per review that are wrong.
+past `/codereview` when they were written, blind judges found it names 13
+on average (10 to 15 over three runs); on defect-free diffs it raises about
+3 findings per review that are wrong (2.95 to 3.15).
 The slowest corpus case, a 29-file commit, took 59 s. The low-noise alternative,
 `gemma4-think2k` (2048-token thinking budget), finds about 9.5 with under
 one wrong finding per review, and takes up to 4.5 minutes.
@@ -211,7 +212,7 @@ defect-free review; findings per defect commit; slowest case):
 
 | Model and config | recall | invalid / review | findings / commit | max wall | verdict |
 |---|---:|---:|---:|---:|---|
-| **Gemma 4 26B-A4B, union of 3 samples, lines numbered** | **14** | 3.05 | 11.1 | 59 s | **default** (`gemma4-union3`) |
+| **Gemma 4 26B-A4B, union of 3 samples, lines numbered** | **13.0 (10 to 15, 3 runs)** | 3.05 | 11.1 | 59 s | **default** (`gemma4-union3`) |
 | Gemma 4 26B-A4B, 2048-token thinking, lines numbered | 9.5 (8, 11) | 0.88 | 3.3 | 286 s | alternative (`gemma4-think2k`) |
 | Gemma 4 26B-A4B, one sample | 9.6 (8 to 12, 5 runs) | 2.3 | 7.0 to 7.7 | 44 s | the baseline the levers move |
 | Qwen3.8-27B, thinking off | 8 (11, 5) | 2.7 to 2.85 | 7.8 to 9.2 | 190 s | dominated |
@@ -232,7 +233,7 @@ Gemma 4 levers (thinking off and diff lines numbered unless noted):
 | Config | recall | invalid / review | minor / review | max wall |
 |---|---:|---:|---:|---:|
 | one sample (mean of 5 runs) | 9.6 | 2.3 | 0.8 | 44 s |
-| union of 3 samples | 14 | 3.05 | 1.05 | 59 s |
+| union of 3 samples (3 runs) | 13.0 | 3.05 | 1.2 | 59 s |
 | 2 of 3 samples agree | 9 | 2.20 | 0.55 | 56 s |
 | file context (`zlr/context.py`) | 7 | 1.30 | 0.45 | 83 s |
 | union of 3 with file context | 7 | 2.25 | 0.70 | 86 s |
@@ -259,7 +260,7 @@ Gemma 4 levers (thinking off and diff lines numbered unless noted):
 - **Samples of one model find different defects, so the union raises
   recall.** Over five runs, some defects were found every time and others
   once or twice; three samples catch more of the occasional ones (predicted
-  13.0, measured 14). Requiring samples to agree drops exactly those, so it
+  13.0, measured 13.0 over three runs). Requiring samples to agree drops exactly those, so it
   does not raise recall (9), and it cuts little noise because the model
   repeats its mistakes. llama-server decodes the samples from one prefill,
   so three cost 37% more time, not three times. See "Several samples per
@@ -287,8 +288,8 @@ Gemma 4 levers (thinking off and diff lines numbered unless noted):
 
 ### Why the union
 
-Measured, the choice is between the union (14 of 53, about 3 invalid
-findings per review, under a minute) and thinking (9.5, under one, up to
+Measured, the choice is between the union (13 of 53 on average, about 3
+invalid findings per review, under a minute) and thinking (9.5, under one, up to
 4.5 minutes). 46 of the 53 defects were introduced after their repo
 adopted `/codereview`, so they are bugs the rest of the pipeline let
 through, and each extra one the local reviewer names is one nothing else
@@ -301,8 +302,8 @@ read of the code. The union is also the faster of the two.
 
 - 53 defects is a small sample. One run's judged recall carries about 3
   defects of binomial noise, so differences of 2 or 3 between single runs
-  are not evidence; the shipped config has a stability range from repeated
-  runs (pending).
+  are not evidence. The shipped config ran three times: judged recall 14,
+  10 and 15, invalid findings per review 3.05, 3.15 and 2.95.
 - Judges are Claude agents, the same family that triages in Step 6, and
   they disagree on some borderline findings (one that names the right code
   but the wrong consequence).
