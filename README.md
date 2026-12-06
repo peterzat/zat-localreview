@@ -24,6 +24,10 @@ The slowest corpus case, a 29-file commit, took 59 s. The low-noise alternative,
 `gemma4-think2k` (2048-token thinking budget), finds about 9.5 with under
 one wrong finding per review, and takes up to 4.5 minutes.
 
+End to end, `review.py` run from inside zat.env on a five-commit diff (5
+files, 53 KB) loaded the model in 3.5 s and returned in 18.5 s, with every
+stdout line in zat.env's `[SEVERITY] file:line -- description` form.
+
 The choice, the measurements behind it, and the candidates that lost are
 under "Choosing the model". `bench/PROTOCOL.md` is the decision rule and its
 two amendments.
@@ -308,6 +312,9 @@ read of the code. The union is also the faster of the two.
   2 lines of each other become one.
 - Judged findings on the defect commits that are not the known defect are
   not scored; some may be real bugs nobody recorded.
+- Only BLOCK and WARN findings were judged. The model also emits NOTEs,
+  some of which merely describe the change ("added helper `has_copy`");
+  Step 6 sees those too.
 
 ### Not benchmarked
 
