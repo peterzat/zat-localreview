@@ -38,6 +38,51 @@ Then configure zat.env per `integration/integration-guide.md`.
    and printed. At 270 s `review.py` returns what it has, because zat.env
    discards the output of a provider it kills at 300 s.
 
+### Several samples per file (union and agreement)
+
+A profile can ask for several answers to each file's review and merge
+them (`samples` and `vote` in `zlr/profiles.py`; `zlr/vote.py`).
+
+1. The reviewer asks the model the same question `samples` times. The
+   model samples at its normal temperature, so the answers differ.
+   llama-server's `n` parameter processes the prompt once and generates the
+   answers in parallel slots, so three answers cost about a third more time
+   than one, not three times as much.
+2. Findings from different answers that name the same file within 2 lines
+   are treated as one finding. Diff lines are numbered, so answers cite the
+   same line for the same issue.
+3. A finding is kept when at least `vote` answers raised it, worded as the
+   earliest answer worded it. `vote` 1 keeps everything any answer raised
+   (the union); `vote` 2 of 3 keeps what a majority agree on.
+
+Example, three answers for one file:
+
+| Answer | Findings |
+|---|---|
+| A | `a.py:10` unquoted variable; `a.py:40` missing timeout |
+| B | `a.py:11` unquoted variable (different wording) |
+| C | `b.py:5` race on the state file |
+
+The union keeps `a.py:10` (A's wording; B's `a.py:11` merges into it),
+`a.py:40` and `b.py:5`. Two-of-three agreement keeps only `a.py:10`.
+
+Why the union raises recall: the model does not find a given defect every
+time. Over five runs of Gemma 4, some defects were found in all five and
+others once or twice. A defect found one time in five has a 49% chance of
+appearing in at least one of three answers (1 - 0.8^3). Agreement does the
+opposite: it drops exactly those occasional finds, so it does not raise
+recall (measured below), and it removes little noise because the model
+repeats its mistakes.
+
+What the union costs: each answer's mistakes also get through, about a
+third more invalid findings per review, fewer than three times as many
+because answers often make the same mistake at the same spot and those
+merge.
+
+Limitation: merging is by location. If two answers raise different
+problems within 2 lines of each other, the union keeps only the first
+wording, and the second is lost.
+
 ## Scope: a reviewer, not a coding model
 
 This repo chooses and serves a model for one workload: the external review

@@ -12,7 +12,9 @@ findings per review against 2.3).
 
 Two findings are the same when they name the same file within LINE_SLACK
 lines (diff lines are numbered, so samples cite the same lines). Each
-sample contributes at most one finding to a cluster.
+sample contributes at most one finding to a cluster. The match is by
+location only: two samples raising different problems within LINE_SLACK
+lines merge into one, and the later wording is dropped.
 """
 
 LINE_SLACK = 2
