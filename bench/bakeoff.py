@@ -239,12 +239,20 @@ def run(args):
         prof["draft"] = None
     if args.annotate:
         prof["annotate"] = True
+    if args.spec_type:
+        prof["spec_type"] = args.spec_type
     if args.request:
         prof["request"].update(json.loads(args.request))
     label = args.label or f"{args.profile}-{prof['mode']}"
     cases = []
     for s in args.suites.split(","):
         cases += SUITES[s]()
+    if args.cases:
+        want = set(args.cases.split(","))
+        cases = [c for c in cases if c["name"] in want]
+        missing = want - {c["name"] for c in cases}
+        if missing:
+            sys.exit(f"no such case: {', '.join(sorted(missing))}")
     if args.limit:
         cases = cases[:args.limit]
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -286,6 +294,9 @@ def run(args):
                            "length_capped": sum(ch["finish"] == "length" for ch in r["chunks"]),
                            "decode_tps": round(sum(t.get("predicted_per_second", 0) for t in tim) / len(tim), 1) if tim else None,
                            "draft_accept": round(da / dn, 2) if dn else None,
+                           "prefill_tps": round(sum(t.get("prompt_per_second", 0) for t in tim) / len(tim), 1) if tim else None,
+                           "prompt_ms": round(sum(t.get("prompt_ms", 0) for t in tim)),
+                           "predicted_ms": round(sum(t.get("predicted_ms", 0) for t in tim)),
                            "truth_n": len(c["truth"] or []),
                            "m": m,
                            "findings": [findings.format_finding(f) for f in r["findings"]],
@@ -345,6 +356,8 @@ def main():
     ap.add_argument("--extra", help="extra llama-server flags, space-separated")
     ap.add_argument("--request", help="JSON merged into the request params")
     ap.add_argument("--no-draft", action="store_true")
+    ap.add_argument("--cases", help="comma-separated case names to run (e.g. a timing set)")
+    ap.add_argument("--spec-type", help="llama-server --spec-type with the profile's draft")
     ap.add_argument("--annotate", action="store_true",
                     help="number diff lines with new-file line numbers (zlr/annotate.py)")
     run(ap.parse_args())
