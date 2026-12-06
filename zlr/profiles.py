@@ -168,9 +168,10 @@ PROFILES = {
 # "Choosing the model"). Both are Gemma 4 26B-A4B with numbered diff lines.
 #
 # gemma4-union3 (the default): three samples per file, every finding any
-# sample raised kept (zlr/vote.py). Judged recall 14 of 53 real defects,
-# about 3 judged-invalid findings per defect-free review, under a minute on
-# a 30-file commit. Six slots: each request takes three.
+# sample raised kept (zlr/vote.py). Judged recall 13.0 of 53 real defects
+# (10 to 15 over three runs), about 3 judged-invalid findings per
+# defect-free review, under a minute on a 30-file commit. Six slots: each
+# request takes three.
 #
 # gemma4-think2k: one sample with a 2048-token thinking budget. Judged
 # recall 9.5 (two runs), 0.9 invalid findings per review, up to 4.5 minutes
