@@ -232,3 +232,10 @@ slot fell to about 6 tokens/s for only a small gain in aggregate decode,
 and a review's wall time is set by its longest chunk, which got longer. On
 this card's bandwidth a dense 27B cannot review a 30-file change in 270 s,
 and production branch diffs are often larger than these single commits.
+That 8-slot run is confounded, though: its log shows `--fit` moved at least
+one layer to the CPU (an explicit `-c` leaves fit nothing to shrink but
+layers), and fit is silent about a hybrid model's recurrent layers, so the
+4-slot run may also have had some off the GPU. `bench/fitcheck.py` checks
+placement on an idle card; the Qwen3.8 re-run uses a q8 KV cache, which
+halves the KV memory and keeps every layer on the GPU. Flint 1.1 Q3's log
+also shows tensors placed on the CPU.
