@@ -304,6 +304,8 @@ findings per review on the 20 defect-free diffs:
 | 2 of 3 samples agree | 9 | 2.20 | 0.55 | 56 |
 | file context (`zlr/context.py`) | 7 | 1.30 | 0.45 | 83 |
 | union of 3 with file context | 7 | 2.25 | 0.70 | 86 |
+| review hints in the prompt (`zlr/hints.py`) | 11 | 2.45 | 0.55 | 43 |
+| temperature 0.7 (vendor: 1.0) | 11 | 2.35 | 0.80 | 41 |
 | thinking, 2048-token budget (lines not numbered) | 8 | 0.90 | 0.30 | 286 |
 | thinking, 2048-token budget | 11 | 0.85 | 0.10 | 273 |
 
@@ -313,6 +315,14 @@ invalid findings (0.88 per review against 2.3) at about five times the
 worst-case time (273 to 286 s against 44 s). It is the low-noise
 operating point; the union of 3 samples is the high-recall one (about 45%
 more defects, about a third more invalid findings, under a minute).
+
+Two cheaper levers did nothing measurable. Four rules aimed at the
+commonest invalid kinds (do not call a name undefined unless the diff
+removes it; look for the guard; name the trigger; drop findings your own
+reasoning dismisses) left noise where it was, 2.45 invalid per review, and
+judges still saw the same mistakes. Temperature 0.7 instead of Gemma's 1.0
+left it at 2.35. Recall in both (11) is inside the single-sample spread
+(8 to 12). Both stay off; the profile keeps the vendor's sampling.
 
 Thinking and the union do not combine within the time gate: 3 samples with
 a 2048-token thinking budget took 283 to 613 s on the largest cases (613 s
