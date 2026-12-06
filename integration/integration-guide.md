@@ -66,7 +66,22 @@ changes, set `ZLR_DEADLINE` to at least 20 s less.
    (tmpfs, mode 0700 directory) and does not log prompt text at the default
    verbosity.
 
-## 4. Operating notes
+4. **Start the local reviewer at Step 2.** Measured over 143 `/codereview`
+   runs in `~/src` (December 2026): Step 5.5 starts a median 17.6 minutes
+   into a review (p10 3.1, p90 29.8), and the built-in `/code-review high`
+   has usually finished 10 minutes before then, so nothing overlaps Step
+   5.5 and the local reviewer's whole run adds to the review. External
+   review waits until Step 5.5 only because the secret-skip rule must see
+   Steps 4 and 5 first, and that rule exists because cloud providers would
+   receive the diff. The local reviewer sends nothing off the machine.
+   Launching it in the background at the end of Step 2, alongside
+   `/security`, and collecting it at Step 5.5 would hide its run in most
+   reviews. This needs `review-external.sh` (or the skill) to run the local
+   provider on its own, a longer timeout for it than the 300 s cloud
+   timeout, and the Step 5.5 wording to cover a provider that is already
+   running.
+
+## 5. Operating notes
 
 - One `llama-server` per user, on a Unix socket in
   `$XDG_RUNTIME_DIR/zat-localreview/`. The first review after boot or after an
