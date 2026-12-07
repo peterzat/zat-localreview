@@ -59,6 +59,6 @@
 
 ### Accepted Risks
 
-None recorded.
+- Author attribution: the author's full name in LICENSE and NOTICE, and the GitHub username in NOTICE and README links. This is the intended Apache-2.0 attribution, the same as zat.env's. Accepted 2026-12-07.
 
 <!-- SECURITY_META: {"date":"2026-12-07","commit":"9c305007058517df3c72207c2ed0c75333d83d1b","scope":"full","block":0,"warn":1,"note":6} -->

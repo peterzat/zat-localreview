@@ -32,9 +32,11 @@ work happens in a zat.env session.
   profile and diffing against the last result in `bench/results/`.
 - Model files live in the shared HF cache (`~/.cache/huggingface`); never set
   `HF_HOME` per project. `zlr/hfcache.py` resolves them without
-  huggingface_hub.
+  huggingface_hub. The default profile pins its Hugging Face revision; a new
+  model file means a new revision in `zlr/profiles.py` and a bakeoff run.
 - The server listens on a Unix socket in `$XDG_RUNTIME_DIR/zat-localreview/`
-  (mode 0700). No TCP port. `./gpu-release` stops it.
+  (mode 0700; `~/.cache/zat-localreview-run/` without a login session). No
+  TCP port. `./gpu-release` stops it.
 - Diffs are reviewed one file per request, fanned out across server slots
   (`zlr/chunking.py`). Single-prompt review of a branch diff measured a recall
   collapse in August 2026; do not regress to it.

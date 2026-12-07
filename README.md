@@ -44,7 +44,7 @@ two amendments.
 ```bash
 git clone https://github.com/peterzat/zat-localreview ~/src/zat-localreview
 cd ~/src/zat-localreview
-./setup.sh            # venv, llama.cpp at the pinned commit, model files
+./setup.sh            # venv, llama.cpp at the pinned commit, model files at the measured revision
 .venv/bin/pytest -q   # fast tests, no GPU
 ```
 
@@ -60,7 +60,9 @@ Then configure zat.env per `integration/integration-guide.md`.
    (`zlr/annotate.py`), so the model copies line numbers instead of
    counting them from hunk headers.
 4. The diff is split per file (per hunk for files too large for a request),
-   each chunk gets the commit preamble, and chunks run in parallel.
+   each chunk gets the commit preamble, and chunks run in parallel, two at a
+   time. A chunk the server refuses because two large chunks filled its KV
+   cache together is retried on its own afterwards.
 5. Each chunk is answered three times from one prompt (llama-server's `n`),
    and every finding any answer raised is kept, with findings at the same
    file and line merged (`zlr/vote.py`; see below).
@@ -127,7 +129,7 @@ The two workloads load the hardware differently:
 
 | | External review (this repo) | Coding agent |
 |---|---|---|
-| Requests | many independent ones, one per file, 4 at a time | one stream, turn after turn |
+| Requests | many independent ones, one per file, 2 at a time (3 samples each) | one stream, turn after turn |
 | Tokens | mostly input; answers are a few lines | heavy output: code, edits, reasoning |
 | Context | a few thousand tokens per request | grows to 50-100K over a session |
 | Time limit | 270 s per review, hard | none per turn |
@@ -193,6 +195,8 @@ Suites (`bench/bakeoff.py`):
   repos; the 18 defects and 6 clean commits from private repos stay on that
   machine (`bench/merge_corpus.py`), as do the per-run results and the
   judges' verdicts, which quote private code. The numbers below cover all 53.
+  Re-running the bakeoff needs the corpus repos cloned under `~/src`; a
+  public clone can score only the 35 public defects.
 - **clean**: 18 commits with no later fix, and **real**: two large branch
   diffs. Findings here are judged for precision.
 - **needle** (a planted bug at the head, middle and tail of three large
@@ -323,7 +327,10 @@ read of the code. The union is also the faster of the two.
 - The corpus is mostly Python and shell from this machine's repos; other
   languages are thinly covered.
 - The union merges findings by location, so two different problems within
-  2 lines of each other become one.
+  2 lines of each other become one, in the earliest answer's wording, even
+  when that is a NOTE and the dropped one a BLOCK. Wording a merged finding
+  by its most severe member was measured instead: it found no more defects
+  and added noise (3.18 invalid findings per review against 3.05).
 - Judged findings on the defect commits that are not the known defect are
   not scored; some may be real bugs nobody recorded.
 - Only BLOCK and WARN findings were judged. The model also emits NOTEs,
