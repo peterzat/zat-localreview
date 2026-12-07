@@ -2,6 +2,7 @@
 ^\\[(BLOCK|WARN|NOTE)\\] filter, and a formatting slip must not lose a finding."""
 
 import re
+import time
 
 import pytest
 
@@ -55,3 +56,11 @@ def test_render():
     out = findings.render(findings.merge(["- **[BLOCK]** `a.py:3` -- y"]))
     assert out == "[BLOCK] a.py:3 -- y"
     assert all(CONSUMER.match(l) for l in out.splitlines())
+
+
+def test_long_token_parses_in_linear_time():
+    # A degenerate output line; the old location regex took about a minute.
+    t = time.monotonic()
+    f = findings.parse_line("[WARN] " + "a" * 100_000 + " -- x")
+    assert time.monotonic() - t < 1.0
+    assert f["line"] == 0
