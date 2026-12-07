@@ -49,22 +49,28 @@ changes, set `ZLR_DEADLINE` to at least 20 s less.
 1. **Install template.** `zat.env-install.sh` writes a commented `Local
    (qwen)` block pointing at `~/src/qwen-2.5-localreview` and
    `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ`. Point it at this repo and the
-   chosen model.
+   chosen model. zat.env's README (the external-reviewers paragraph, and the
+   Windows "not applicable" list) also describes the old Qwen reviewer.
 2. **Provider name.** `call_local` tags findings `(qwen)`, prints status as
    `[qwen]`, and defaults `LOCAL_MODEL` to Qwen2.5-Coder. The reviewer is no
    longer necessarily a Qwen model. Suggest `(local)` and `[local]`.
    `review.py` already prefixes its status lines `[local]`; until the rename,
    `call_local` also prints its own `[qwen] <LOCAL_MODEL> -- local inference`
-   line, because it looks for `[qwen]` in the script's stderr.
+   line, because it looks for `[qwen]` in the script's stderr (seen in this
+   repo's first review, December 2026). `tests/test-review-external.sh`
+   asserts the `(qwen)` tag in its demux tests.
 3. **Secret-skip rule.** `/codereview` Step 5.5 skips every external reviewer
    when the diff contains a secret, because the cloud providers would receive
-   it. The local reviewer sends nothing off the machine, so it could still
-   run. That needs a way to run `review-external.sh` with only the local
-   provider (an option or an environment variable), and a matching change to
-   the Step 5.5 wording. Whether the secret also reaches local logs:
-   `llama-server` here logs to `$XDG_RUNTIME_DIR/zat-localreview/server.log`
-   (tmpfs, mode 0700 directory) and does not log prompt text at the default
-   verbosity.
+   it. The local reviewer sends nothing off the machine, so it is safe to
+   *run* before the secret check (item 4). Its *findings* are not: a finding
+   can quote the secret, and findings are written to `CODEREVIEW.md`, which
+   is committed and pushed. So keep the rule's outcome for the local
+   reviewer too: when the secret check fires, discard its output. That needs
+   a way to run `review-external.sh` with only the local provider (an option
+   or an environment variable), and Step 5.5 wording for a provider whose
+   output is dropped. Local logs: `llama-server` here logs to
+   `$XDG_RUNTIME_DIR/zat-localreview/server.log` (tmpfs, mode 0700
+   directory) and does not log prompt text at the default verbosity.
 
 4. **Start the local reviewer at Step 2.** Measured over 143 `/codereview`
    runs in `~/src` (December 2026): Step 5.5 starts a median 17.6 minutes
@@ -79,7 +85,11 @@ changes, set `ZLR_DEADLINE` to at least 20 s less.
    reviews. This needs `review-external.sh` (or the skill) to run the local
    provider on its own, a longer timeout for it than the 300 s cloud
    timeout, and the Step 5.5 wording to cover a provider that is already
-   running.
+   running. This repo's first review (December 2026) fits the pattern:
+   Step 5.5 started 17 minutes in, after `/security`, and the local
+   reviewer then ran alone for 3 min 16 s on a 63-file diff. Claude Code
+   moved that Step 5.5 command to the background after 180 s; the review
+   handled it, but the skill could launch it in the background explicitly.
 
 ## 4. Operating notes
 
