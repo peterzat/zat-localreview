@@ -28,3 +28,9 @@ def test_unanimity():
 def test_one_sample_counts_once_per_cluster():
     samples = [[f("a.py", 10), f("a.py", 11)], [], []]
     assert vote.vote(samples, 2) == []
+
+
+def test_unlocated_findings_never_merge():
+    samples = [[f("", 0, "one")], [f("", 0, "two")], [f("", 0, "three")]]
+    assert sorted(k["desc"] for k in vote.vote(samples, 1)) == ["one", "three", "two"]
+    assert vote.vote(samples, 2) == []

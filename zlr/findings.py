@@ -14,12 +14,14 @@ NO_ISSUES = "No issues found."
 # Leading list/emphasis noise a model may put before the severity tag.
 _LEAD = re.compile(r"^\s*(?:[-*+•]|\d+[.)])?\s*[*_`]*")
 _SEV = re.compile(r"^\[(BLOCK|WARN|NOTE)\][*_`]*\s*(.*)$")
-# path:line or path:line-line, optionally in backticks, then a separator.
+# path:line, path:line-line or a list (path:12,15 or path:12, 40-42),
+# optionally in backticks, then a separator; the first line is the finding's.
 # The path starts and ends with a non-colon character. Written so that a long
 # token with no :line after it backtracks once along the token, not
 # quadratically (a degenerate model output line can be tens of KB).
 _LOC = re.compile(
-    r"^`?(?P<path>[^\s`:](?:[^\s`]*[^\s`:])?):(?P<line>\d+)(?:[-–]\d+)?`?"
+    r"^`?(?P<path>[^\s`:](?:[^\s`]*[^\s`:])?):(?P<line>\d+)(?:[-–]\d+)?"
+    r"(?:\s*,\s*\d+(?:[-–]\d+)?)*`?"
     r"\s*(?:--|—|–|-|:)\s*(?P<desc>.+)$")
 _THINK = re.compile(r"<think>.*?</think>", re.S)
 

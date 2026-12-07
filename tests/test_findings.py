@@ -18,6 +18,8 @@ CONSUMER = re.compile(r"^\[(BLOCK|WARN|NOTE)\] ")
     ("1. [NOTE] b/lib/x.sh:10: bad", "lib/x.sh", 10, "NOTE"),
     ("[WARN] a/x.c:5-9 — bad", "x.c", 5, "WARN"),
     ("  [BLOCK] hooks/pre-push.sh:12 -- unquoted $1", "hooks/pre-push.sh", 12, "BLOCK"),
+    ("[BLOCK] bin/x.sh:267,272 -- bad", "bin/x.sh", 267, "BLOCK"),
+    ("[WARN] `a.py:76-77, 89` -- bad", "a.py", 76, "WARN"),
 ])
 def test_parse_variants(line, path, lineno, sev):
     f = findings.parse_line(line)
@@ -64,3 +66,8 @@ def test_long_token_parses_in_linear_time():
     f = findings.parse_line("[WARN] " + "a" * 100_000 + " -- x")
     assert time.monotonic() - t < 1.0
     assert f["line"] == 0
+
+
+def test_line_list_description_is_clean():
+    f = findings.parse_line("[NOTE] review.py:76-77, 89 -- encode is called twice")
+    assert f["desc"] == "encode is called twice"

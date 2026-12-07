@@ -12,9 +12,17 @@ findings per review against 2.3).
 
 Two findings are the same when they name the same file within LINE_SLACK
 lines (diff lines are numbered, so samples cite the same lines). Each
-sample contributes at most one finding to a cluster. The match is by
-location only: two samples raising different problems within LINE_SLACK
-lines merge into one, and the later wording is dropped.
+sample contributes at most one finding to a cluster, and a finding with no
+location is never merged. A cluster is reported in the earliest sample's
+wording. The match is by location only: two samples raising different
+problems within LINE_SLACK lines merge, and the later wording is dropped,
+even when the dropped one is a BLOCK or WARN and the kept one a NOTE.
+
+Wording a cluster by its most severe member instead was measured (December
+2026, replayed on the stored samples of three union runs): no judged-found
+finding was lost, but the 21 previously-missed defect sets it changed
+stayed missed, and invalid findings per review rose from 3.05 to 3.18. It
+was not adopted.
 """
 
 LINE_SLACK = 2
@@ -27,6 +35,9 @@ def cluster(per_sample):
                    key=lambda x: (x[1]["path"], x[1]["line"], x[0]))
     clusters = []
     for s, f in items:
+        if not f["path"]:  # no location: nothing to match it by
+            clusters.append([(s, f)])
+            continue
         for c in clusters:
             head = c[0][1]
             if (head["path"] == f["path"] and abs(head["line"] - f["line"]) <= LINE_SLACK
