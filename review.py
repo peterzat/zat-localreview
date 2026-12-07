@@ -178,21 +178,26 @@ def main():
 
     for note in result["notes"]:
         status(note)
-    if result["complete"] and all(c["finish"] == "not-run" for c in result["chunks"]):
-        # Nothing was reviewed: a clean verdict here would be false.
+    if result["chunks"] and all(c["finish"] == "not-run" for c in result["chunks"]):
+        # Nothing was reviewed (every chunk failed, or the deadline came
+        # first): a clean verdict here would be false.
         status(f"{prof['name']} -- no chunk was reviewed, skipping")
-        return 0
+        return finish(result["complete"])
     found = result["findings"]
     print(findings.render(found), flush=True)
     gen = sum(c["completion_tokens"] or 0 for c in result["chunks"])
     status(f"{prof['name']} ({prof['mode']}) -- {len(result['chunks'])} chunks, "
            f"{gen} tokens out, {time.monotonic() - t_start:.1f}s"
            f"{'' if result['complete'] else ', PARTIAL'} -- local inference -- $0.00")
-    if not result["complete"]:
-        # Abandoned request threads would hold the interpreter open until
-        # review-external.sh's timeout kills it, and a killed provider's
-        # stdout is discarded. Exit now; closing the sockets also tells
-        # llama-server to cancel the abandoned work.
+    return finish(result["complete"])
+
+
+def finish(complete):
+    """Exit status 0. After an incomplete review, abandoned request threads
+    would hold the interpreter open until review-external.sh's timeout kills
+    it, and a killed provider's stdout is discarded. Exit now instead;
+    closing the sockets also tells llama-server to cancel the abandoned work."""
+    if not complete:
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(0)

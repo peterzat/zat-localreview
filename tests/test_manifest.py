@@ -42,6 +42,7 @@ def test_committed_manifest_names_no_private_entries():
 def test_option_like_sha_and_escaping_repo_are_refused(tmp_path, monkeypatch):
     import pytest
     for bad in ({"id": "a", "repo": "r", "intro_sha": "--output=x", "fix_sha": "abc1234"},
+                {"id": "a", "repo": "r", "intro_sha": "abc1234\n", "fix_sha": "abc1234"},
                 {"id": "a", "repo": "../etc", "intro_sha": "abc1234", "fix_sha": "abc1234"}):
         monkeypatch.setattr(bakeoff, "DEFECTS_PATH", write(tmp_path / "d.json", {"defects": [bad]}))
         monkeypatch.setattr(bakeoff, "PRIVATE_MANIFEST", tmp_path / "missing.json")

@@ -50,15 +50,15 @@ def added_lines(repo, sha, path):
     return added
 
 
-SHA = re.compile(r"^[0-9a-f]{7,40}$")
-REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+SHA = re.compile(r"[0-9a-f]{7,40}")  # fullmatch: no trailing newline
+REPO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def bad_fields(entry):
     """Values that reach git argv and ~/src paths (as bakeoff.manifest_errors)."""
-    errs = [] if REPO_NAME.match(entry.get("repo", "")) else ["bad repo name"]
+    errs = [] if REPO_NAME.fullmatch(entry.get("repo", "")) else ["bad repo name"]
     errs += [f"bad {k}" for k in ("intro_sha", "fix_sha", "sha")
-             if k in entry and not SHA.match(entry[k])]
+             if k in entry and not SHA.fullmatch(entry[k])]
     return errs
 
 

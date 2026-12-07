@@ -68,9 +68,11 @@ changes, set `ZLR_DEADLINE` to at least 20 s less.
    reviewer too: when the secret check fires, discard its output. That needs
    a way to run `review-external.sh` with only the local provider (an option
    or an environment variable), and Step 5.5 wording for a provider whose
-   output is dropped. Local logs: `llama-server` here logs to
-   `$XDG_RUNTIME_DIR/zat-localreview/server.log` (tmpfs, mode 0700
-   directory) and does not log prompt text at the default verbosity.
+   output is dropped. Local logs: `llama-server` here logs to `server.log`
+   in its 0700 runtime directory (`$XDG_RUNTIME_DIR/zat-localreview/`, a
+   tmpfs; without a login session `~/.cache/zat-localreview-run/
+   zat-localreview/`, which persists) and does not log prompt text at the
+   default verbosity.
 
 4. **Start the local reviewer at Step 2.** Measured over 143 `/codereview`
    runs in `~/src` (December 2026): Step 5.5 starts a median 17.6 minutes

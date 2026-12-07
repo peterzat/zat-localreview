@@ -117,7 +117,7 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
         # Measured on a 63-file diff (December 2026): two near-budget chunks
         # running together can fill the unified KV cache, prompt caching on
         # or off, and the server fails both. Each fits on its own.
-        notes.append(f"{len(full)} chunk(s) hit a full KV cache; retried one at a time")
+        notes.append(f"{len(full)} chunk(s) hit a full KV cache; retrying them one at a time")
         drain(full, 1, set_aside_full=False)
 
     for r in records:

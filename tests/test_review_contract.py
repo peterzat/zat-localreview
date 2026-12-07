@@ -120,7 +120,7 @@ def test_full_kv_cache_chunks_are_retried_alone(env):
     e, tmp = env
     p, _ = run_review(e, tmp, FAKE_MODE="kvfull")
     assert p.returncode == 0
-    assert "retried one at a time" in p.stderr
+    assert "retrying them one at a time" in p.stderr
     assert "A chunk failed" not in p.stderr
     assert p.stdout.startswith("[WARN] ")
 
@@ -160,8 +160,10 @@ def test_deadline_returns_partial_promptly(env):
     p, wall = run_review(e, tmp, FAKE_MODE="slow", FAKE_SLEEP="30", ZLR_DEADLINE="4")
     assert p.returncode == 0
     assert wall < 15, f"took {wall:.1f}s; abandoned requests held the process"
-    assert "Deadline reached" in p.stderr and "PARTIAL" in p.stderr
-    assert p.stdout.strip() == "No issues found."
+    assert "Deadline reached" in p.stderr
+    # No chunk finished, so there is no verdict to give, not a clean one.
+    assert p.stdout == ""
+    assert "no chunk was reviewed" in p.stderr
 
 
 def test_empty_input(env):
