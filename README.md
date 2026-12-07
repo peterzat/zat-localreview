@@ -1,12 +1,18 @@
 # zat-localreview
 
-Local code reviewer for zat.env's `/codereview` (Step 5.5), run by
-`review-external.sh` as its local provider next to the cloud reviewers. It
-serves one model with llama.cpp on this machine's RTX 4000 SFF Ada and reviews
-a diff one file per request, fanned out across server slots.
+Local code reviewer for [zat.env](https://github.com/peterzat/zat.env)'s
+`/codereview` (Step 5.5), run by `review-external.sh` as its local provider
+next to the cloud reviewers. It serves one model with llama.cpp on a
+dedicated GPU and reviews a diff one file per request, fanned out across
+server slots.
 
-Successor to `~/src/qwen-2.5-localreview` (vLLM, Qwen2.5-Coder-14B-AWQ,
-August 2026). Rebuilt in December 2026 because the model field and the
+It is tuned for one machine: an RTX 4000 SFF Ada (20 GB, 280 GB/s, 70 W
+cap), an i5-13500 with 62 GB of RAM, Ubuntu 22.04 and CUDA 13. The model
+choice, slot counts and context sizes were measured there; on other
+hardware, re-run the bakeoff before trusting them.
+
+Successor to [qwen-2.5-localreview](https://github.com/peterzat/qwen-2.5-localreview)
+(vLLM, Qwen2.5-Coder-14B-AWQ, August 2026). Rebuilt in December 2026 because the model field and the
 tooling both moved: the 2026 dense models carry a 248K vocabulary whose
 embeddings AWQ leaves in BF16, the strongest new models are MoE or hybrid
 attention that fit this card only as GGUF or with experts in host RAM, and
@@ -36,6 +42,8 @@ two amendments.
 ## Install
 
 ```bash
+git clone https://github.com/peterzat/zat-localreview ~/src/zat-localreview
+cd ~/src/zat-localreview
 ./setup.sh            # venv, llama.cpp at the pinned commit, model files
 .venv/bin/pytest -q   # fast tests, no GPU
 ```
@@ -180,8 +188,11 @@ Suites (`bench/bakeoff.py`):
 - **defects**: 53 real defects in 51 commits from repos on this machine
   (28 Python, 14 shell, 5 Swift, among others), each with the commit that
   introduced it, the commit that fixed it, and a line window. 46 of them
-  were introduced after the repo adopted `/codereview`. Diffs from private
-  repos are materialized in `bench/cache/` and never committed.
+  were introduced after the repo adopted `/codereview`. This repo's
+  `bench/defects.json` lists the 35 defects and 12 clean commits from public
+  repos; the 18 defects and 6 clean commits from private repos stay on that
+  machine (`bench/merge_corpus.py`), as do the per-run results and the
+  judges' verdicts, which quote private code. The numbers below cover all 53.
 - **clean**: 18 commits with no later fix, and **real**: two large branch
   diffs. Findings here are judged for precision.
 - **needle** (a planted bug at the head, middle and tail of three large
@@ -324,3 +335,7 @@ read of the code. The union is also the faster of the two.
 - **DeepSeek-V4.1-Flash-Coding** (nace-ai GGUF): 71.8 GB of weights plus a
   110.6 GB engram table. It does not fit in 20 GB of VRAM plus 62 GB of RAM
   at any offered quantization.
+
+## License
+
+Apache-2.0; see `LICENSE` and `NOTICE`.
