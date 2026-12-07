@@ -47,6 +47,22 @@ CACHE = BENCH / "cache"
 SYSTEM = (BENCH / "system.txt").read_text()
 TRUTH = json.loads((BENCH / "fixtures" / "ground-truth.json").read_text())
 DEFECTS_PATH = BENCH / "defects.json"
+# Defects and clean commits from private repos: same shape as defects.json,
+# kept on this machine only (see bench/merge_corpus.py).
+PRIVATE_MANIFEST = CACHE / "manifest-private.json"
+
+
+def load_manifest():
+    """bench/defects.json plus the private-repo entries, when this machine
+    has them. The public repo carries only the former."""
+    manifest = json.loads(DEFECTS_PATH.read_text())
+    manifest.setdefault("clean", [])
+    if PRIVATE_MANIFEST.exists():
+        private = json.loads(PRIVATE_MANIFEST.read_text())
+        manifest["defects"] += private.get("defects", [])
+        manifest["clean"] += private.get("clean", [])
+    return manifest
+
 
 NEEDLE_HAYSTACKS = ["big-4", "big-3", "big-1"]
 # big-2 (zat.env 6240448) and big-3 (9533660) each introduced a defect a later
@@ -153,7 +169,7 @@ def git_case_input(repo, sha):
 def defect_cases():
     if not DEFECTS_PATH.exists():
         return []
-    manifest = json.loads(DEFECTS_PATH.read_text())
+    manifest = load_manifest()
     by_commit = {}
     for d in manifest["defects"]:
         key = (d["repo"], d["intro_sha"])
@@ -168,7 +184,7 @@ def defect_cases():
 def clean_cases():
     if not DEFECTS_PATH.exists():
         return []
-    manifest = json.loads(DEFECTS_PATH.read_text())
+    manifest = load_manifest()
     return [{"suite": "clean", "name": f"{c['repo']}@{c['sha'][:10]}",
              "input": git_case_input(c["repo"], c["sha"]), "truth": None,
              "commit": (c["repo"], c["sha"])}

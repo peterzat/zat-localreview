@@ -29,7 +29,7 @@ work happens in a zat.env session.
   (cmake, ninja, huggingface_hub, pytest), not runtime dependencies.
 - llama.cpp is pinned by commit in `setup.sh` and built into `vendor/`
   (gitignored). Bumping it means re-running the bakeoff on the production
-  profile and diffing against the committed result.
+  profile and diffing against the last result in `bench/results/`.
 - Model files live in the shared HF cache (`~/.cache/huggingface`); never set
   `HF_HOME` per project. `zlr/hfcache.py` resolves them without
   huggingface_hub.
@@ -48,11 +48,14 @@ work happens in a zat.env session.
 - `.venv/bin/pytest -q`: fast, no GPU. Covers output normalization, chunking,
   and review.py's contract against `tests/fake-llama-server/`.
 - `bench/bakeoff.py`: GPU, minutes to hours. Needs an idle card (run
-  `./gpu-release` first). Results go to `bench/results/<label>.json`; compare
-  with `bench/compare.py`. `bench/PROTOCOL.md` is how a candidate is judged.
-- `bench/defects.json` holds real defects from repos on this machine, by
-  commit. Diffs from private repos are materialized into `bench/cache/`
-  (gitignored) and never committed; validate the manifest with
-  `bench/validate_corpus.py`.
+  `./gpu-release` first). Results go to `bench/results/<label>.json`
+  (gitignored: they quote private code); compare with `bench/compare.py`.
+  `bench/PROTOCOL.md` is how a candidate is judged.
+- `bench/defects.json` holds real defects from public repos on this machine,
+  by commit. Entries from private repos live in
+  `bench/cache/manifest-private.json` and `bench/cache/defects-private.json`
+  (gitignored), merged in by `bakeoff.load_manifest()`; the repo is public,
+  so never commit their names, paths, ids or diffs. Validate with
+  `bench/validate_corpus.py bench/defects.json bench/cache/manifest-private.json`.
 - Raw fixture text carries answer-key comments; the bakeoff strips them
   before review. Never score a model on unstripped fixtures.

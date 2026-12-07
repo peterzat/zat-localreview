@@ -97,7 +97,7 @@ def main():
     ap.add_argument("--chance", action="store_true",
                     help="near hits against a random-placement baseline")
     a = ap.parse_args()
-    manifest = json.loads(bakeoff.DEFECTS_PATH.read_text())
+    manifest = bakeoff.load_manifest()
     if a.chance:
         print(f"{'config':22}{'near':>7}{'at random':>11}{'findings on defect files':>26}")
         for f in a.files:

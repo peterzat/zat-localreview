@@ -51,7 +51,7 @@ def main():
     a = ap.parse_args()
     res = json.loads(Path(a.result).read_text())
     reps = sorted({r["rep"] for r in res["rows"]})
-    manifest = json.loads(bakeoff.DEFECTS_PATH.read_text())
+    manifest = bakeoff.load_manifest()
     defects = judge.defect_details(manifest)
 
     # Recall verdicts for this result's sets: (rep, defect id) -> found finding text

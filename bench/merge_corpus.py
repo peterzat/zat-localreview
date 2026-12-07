@@ -1,45 +1,59 @@
 #!/usr/bin/env python3
 """Merge mined defect files into bench/defects.json.
 
-Entries from private repos keep only what the bakeoff needs (commit, path,
-line window, class); their labels and evidence quote private code and go to
-bench/cache/defects-private.json, which is gitignored.
+Entries from the repos named by --private stay on this machine, in
+bench/cache (gitignored): manifest-private.json holds them in the same shape
+as defects.json (bakeoff.load_manifest merges it back in), and
+defects-private.json holds their labels and evidence, which quote private
+code. The public repo carries neither, nor the private repos' names.
 
-  bench/merge_corpus.py group-a.json group-b.json group-c.json
+  bench/merge_corpus.py --private repo-a,repo-b group-a.json group-b.json
 """
+import argparse
 import json
-import sys
 from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
-PRIVATE = set()  # private repo names are kept out of the public repo
 KEEP = ("id", "repo", "intro_sha", "fix_sha", "path", "start", "end",
         "severity", "class", "locality")
 
-defects, clean, private_detail = [], [], []
-for f in sys.argv[1:]:
+ap = argparse.ArgumentParser(description=__doc__,
+                             formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("--private", default="", help="comma-separated private repo names")
+ap.add_argument("files", nargs="+")
+a = ap.parse_args()
+private = {r for r in a.private.split(",") if r}
+
+pub = {"defects": [], "clean": []}
+priv = {"defects": [], "clean": []}
+private_detail = []
+for f in a.files:
     m = json.loads(Path(f).read_text())
     for d in m["defects"]:
-        if d["repo"] in PRIVATE:
-            defects.append({k: d[k] for k in KEEP} | {"label": "(private repo)"})
+        if d["repo"] in private:
+            priv["defects"].append({k: d[k] for k in KEEP} | {"label": "(private repo)"})
             private_detail.append(d)
         else:
-            defects.append({k: d[k] for k in KEEP} | {"label": d["label"],
-                                                       "evidence": d["evidence"]})
+            pub["defects"].append({k: d[k] for k in KEEP} | {"label": d["label"],
+                                                             "evidence": d["evidence"]})
     for c in m.get("clean", []):
-        entry = {"repo": c["repo"], "sha": c["sha"]}
-        if c["repo"] not in PRIVATE:
-            entry["note"] = c.get("note", "")
-        clean.append(entry)
-ids = [d["id"] for d in defects]
+        if c["repo"] in private:
+            priv["clean"].append({"repo": c["repo"], "sha": c["sha"]})
+        else:
+            pub["clean"].append({"repo": c["repo"], "sha": c["sha"],
+                                 "note": c.get("note", "")})
+ids = [d["id"] for d in pub["defects"] + priv["defects"]]
 assert len(ids) == len(set(ids)), "duplicate defect ids"
 out = {"_comment": [
     "Real defects: the commit that introduced each, a later commit that fixed it,",
     "and the defect's line window in new-file numbering of the introducing commit.",
     "Mined 2026-12-05 by SZZ-style tracing; validate with bench/validate_corpus.py.",
-    "Private-repo entries omit labels and evidence (see bench/merge_corpus.py)."],
-    "defects": defects, "clean": clean}
+    "Entries from private repos are kept on this machine, in bench/cache",
+    "(gitignored); see bench/merge_corpus.py."], **pub}
 (BENCH / "defects.json").write_text(json.dumps(out, indent=1) + "\n")
-(BENCH / "cache").mkdir(exist_ok=True)
-(BENCH / "cache" / "defects-private.json").write_text(json.dumps(private_detail, indent=1))
-print(f"{len(defects)} defects ({len(private_detail)} private), {len(clean)} clean")
+cache = BENCH / "cache"
+cache.mkdir(exist_ok=True)
+(cache / "manifest-private.json").write_text(json.dumps(priv, indent=1) + "\n")
+(cache / "defects-private.json").write_text(json.dumps(private_detail, indent=1))
+print(f"{len(ids)} defects ({len(priv['defects'])} private), "
+      f"{len(pub['clean']) + len(priv['clean'])} clean ({len(priv['clean'])} private)")

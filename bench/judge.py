@@ -87,7 +87,7 @@ def pool(args):
     """Add configs' findings to the precision pool. Incremental: a finding
     already in the pool (same commit, same text) keeps its id and verdict,
     and only unjudged findings are written to batch files."""
-    manifest = json.loads(bakeoff.DEFECTS_PATH.read_text())
+    manifest = bakeoff.load_manifest()
     suites = set(args.suites.split(","))
     items, labels = {}, defaultdict(set)
     for path in args.files:
@@ -188,7 +188,7 @@ def recall_sets(res, defect):
 
 
 def recall_pool(args):
-    manifest = json.loads(bakeoff.DEFECTS_PATH.read_text())
+    manifest = bakeoff.load_manifest()
     defects = defect_details(manifest)
     RDIR.mkdir(parents=True, exist_ok=True)
     RVERDICTS.mkdir(exist_ok=True)

@@ -5,3 +5,5 @@ __pycache__/
 # Bench scratch: server logs and diffs materialized from private repos.
 bench/cache/
 bench/logs/
+# Bakeoff results quote findings on private code; they stay on this machine.
+bench/results/
