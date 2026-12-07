@@ -30,11 +30,16 @@ def _check_private_dir(d):
 
 
 def runtime_dir():
+    """$XDG_RUNTIME_DIR/zat-localreview, or, without a login session, the
+    same under ~/.cache/zat-localreview-run: a fixed name in shared /tmp
+    could be created first by another user to make every review fail."""
     xdg = os.environ.get("XDG_RUNTIME_DIR")
-    base = Path(xdg or f"/tmp/zat-localreview-{os.getuid()}")
-    if not xdg:
-        # /tmp is shared: another user could pre-create the parent.
-        base.mkdir(mode=0o700, exist_ok=True)
+    if xdg:
+        base = Path(xdg)
+    else:
+        cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+        base = Path(cache) / "zat-localreview-run"
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
         _check_private_dir(base)
     d = base / "zat-localreview"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)

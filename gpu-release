@@ -3,10 +3,11 @@
 # is running. The next review starts a fresh server (a few seconds from the
 # page cache). Exit 0 on success, 1 if the server did not exit in time.
 set -euo pipefail
-base="${XDG_RUNTIME_DIR:-/tmp/zat-localreview-$(id -u)}"
+# Same location as zlr/server.py runtime_dir().
+base="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/zat-localreview-run}"
 dir="${base}/zat-localreview"
-# Trust the pidfile only in a real 0700 directory we own (the /tmp fallback
-# is shared); find -P never follows a symlink.
+# Trust the pidfile only in a real 0700 directory we own; find -P never
+# follows a symlink.
 dirs=("${dir}"); [[ -n "${XDG_RUNTIME_DIR:-}" ]] || dirs=("${base}" "${dir}")
 for d in "${dirs[@]}"; do
   [[ -e "${d}" ]] || exit 0
