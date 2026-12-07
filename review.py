@@ -75,6 +75,20 @@ def pid_alive(pid):
         return False
 
 
+def signal_and_wait(pid, sig, polls=100):
+    """Send sig to pid and poll up to polls * 0.1 s for it to exit. A pid
+    that is already gone counts as exited."""
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        return True
+    for _ in range(polls):
+        if not pid_alive(pid):
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def ensure_server(prof):
     """Return the socket path of a server running prof, starting one if
     needed. Holds a lock so concurrent reviews start at most one server."""
@@ -87,11 +101,10 @@ def ensure_server(prof):
             return sock
         if alive and running != prof["name"]:
             status(f"replacing running server ({running}) with {prof['name']}")
-            os.kill(pid, 15)
-            for _ in range(100):
-                if not pid_alive(pid):
-                    break
-                time.sleep(0.1)
+            # The new server's --fit sizes by free VRAM at startup, so the old
+            # one must be gone first.
+            if not signal_and_wait(pid, 15):
+                signal_and_wait(pid, 9)
         elif alive:
             # Alive but not answering: still loading, or wedged.
             try:
@@ -99,7 +112,7 @@ def ensure_server(prof):
                 return sock
             except RuntimeError:
                 status("server is not answering; restarting it")
-                os.kill(pid, 9)
+                signal_and_wait(pid, 9)
         sleep_idle = int(env_number("ZLR_SLEEP_IDLE", 1800, int))
         t0 = time.monotonic()
         proc = server.start(prof, sock, rd / "server.log", detach=True,
@@ -153,6 +166,10 @@ def main():
 
     for note in result["notes"]:
         status(note)
+    if result["complete"] and all(c["finish"] == "not-run" for c in result["chunks"]):
+        # Nothing was reviewed: a clean verdict here would be false.
+        status(f"{prof['name']} -- no chunk was reviewed, skipping")
+        return 0
     found = result["findings"]
     print(findings.render(found), flush=True)
     gen = sum(c["completion_tokens"] or 0 for c in result["chunks"])

@@ -7,6 +7,7 @@ process that is one. Behavior is set by FAKE_MODE:
   ok     every chat returns one finding naming the chunk's first file
   slow   every chat sleeps FAKE_SLEEP seconds first
   crash  exit 3 before listening
+  error  every chat returns HTTP 500
   messy  findings wrapped in markdown list/bold noise
   vote   with "n" > 1, every completion carries one shared finding and the
          first also carries one of its own (for agreement voting)
@@ -57,6 +58,8 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/tokenize":
             return self._send(200, {"tokens": req["content"].split()})
         if self.path == "/v1/chat/completions":
+            if MODE == "error":
+                return self._send(500, {"error": {"code": 500, "message": "fake failure"}})
             if MODE == "slow":
                 time.sleep(float(os.environ.get("FAKE_SLEEP", "5")))
             user = req["messages"][-1]["content"]

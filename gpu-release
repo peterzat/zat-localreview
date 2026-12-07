@@ -3,7 +3,17 @@
 # is running. The next review starts a fresh server (a few seconds from the
 # page cache). Exit 0 on success, 1 if the server did not exit in time.
 set -euo pipefail
-dir="${XDG_RUNTIME_DIR:-/tmp/zat-localreview-$(id -u)}/zat-localreview"
+base="${XDG_RUNTIME_DIR:-/tmp/zat-localreview-$(id -u)}"
+dir="${base}/zat-localreview"
+# Trust the pidfile only in a real 0700 directory we own (the /tmp fallback
+# is shared); find -P never follows a symlink.
+dirs=("${dir}"); [[ -n "${XDG_RUNTIME_DIR:-}" ]] || dirs=("${base}" "${dir}")
+for d in "${dirs[@]}"; do
+  [[ -e "${d}" ]] || exit 0
+  if [[ -z "$(find -P "${d}" -maxdepth 0 -type d -user "$(id -u)" ! -perm /077)" ]]; then
+    echo "${d} must be a directory owned by you with mode 0700" >&2; exit 1
+  fi
+done
 pidfile="${dir}/server.pid"
 [[ -f "${pidfile}" ]] || exit 0
 read -r pid name < "${pidfile}" || exit 0

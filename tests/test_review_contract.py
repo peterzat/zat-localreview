@@ -116,6 +116,14 @@ def test_server_crash_fails_open(env):
     assert "[local] review failed" in p.stderr
 
 
+def test_all_chunks_failed_is_not_clean(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, FAKE_MODE="error")
+    assert p.returncode == 0
+    assert p.stdout == ""
+    assert "no chunk was reviewed" in p.stderr
+
+
 def test_deadline_returns_partial_promptly(env):
     e, tmp = env
     p, wall = run_review(e, tmp, FAKE_MODE="slow", FAKE_SLEEP="30", ZLR_DEADLINE="4")

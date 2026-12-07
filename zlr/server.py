@@ -10,6 +10,7 @@ reloads from the page cache on the next request.
 import fcntl
 import os
 import signal
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -20,13 +21,24 @@ REPO = Path(__file__).resolve().parent.parent
 DEFAULT_BIN = REPO / "vendor" / "llama.cpp" / "build-cuda" / "bin" / "llama-server"
 
 
+def _check_private_dir(d):
+    """lstat, so a symlink planted in place of d is refused, not followed."""
+    st = os.lstat(d)
+    if (not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid()
+            or (st.st_mode & 0o077)):
+        raise RuntimeError(f"{d} must be a directory owned by you with mode 0700")
+
+
 def runtime_dir():
-    base = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/zat-localreview-{os.getuid()}"
-    d = Path(base) / "zat-localreview"
+    xdg = os.environ.get("XDG_RUNTIME_DIR")
+    base = Path(xdg or f"/tmp/zat-localreview-{os.getuid()}")
+    if not xdg:
+        # /tmp is shared: another user could pre-create the parent.
+        base.mkdir(mode=0o700, exist_ok=True)
+        _check_private_dir(base)
+    d = base / "zat-localreview"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
-    st = d.stat()
-    if st.st_uid != os.getuid() or (st.st_mode & 0o077):
-        raise RuntimeError(f"{d} must be owned by you with mode 0700")
+    _check_private_dir(d)
     return d
 
 
