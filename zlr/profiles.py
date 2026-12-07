@@ -68,9 +68,12 @@ PROFILES = {
         "modes": ["default"],
     },
     "gemma4-26b-a4b": {
+        # Pinned to the revision every Gemma 4 measurement used.
         "model": ("unsloth/gemma-4-26B-A4B-it-GGUF",
-                  "gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf"),
-        "draft": ("unsloth/gemma-4-26B-A4B-it-GGUF", "mtp-gemma-4-26B-A4B-it.gguf"),
+                  "gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf",
+                  "c099eb48e663fd284577b04978a94ffccb261841"),
+        "draft": ("unsloth/gemma-4-26B-A4B-it-GGUF", "mtp-gemma-4-26B-A4B-it.gguf",
+                  "c099eb48e663fd284577b04978a94ffccb261841"),
         "ctx": 65536, "slots": 4,
         "args": [],
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 64},
@@ -191,10 +194,11 @@ def resolve(name, mode=None):
     p["name"] = name
     for key in ("model", "draft"):
         if p.get(key):
-            repo, fname = p[key]
-            path = hfcache.resolve(repo, fname)
+            repo, fname, *rev = p[key]
+            path = hfcache.resolve(repo, fname, rev[0] if rev else None)
             if path is None:
-                raise FileNotFoundError(f"{repo}/{fname} is not in the HF cache")
+                at = f" at revision {rev[0]}" if rev else ""
+                raise FileNotFoundError(f"{repo}/{fname}{at} is not in the HF cache")
             p[key] = path
     mode = mode or p["modes"][0]
     if mode not in MODES:

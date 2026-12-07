@@ -57,17 +57,19 @@ p = profiles.PROFILES[name]
 for key in ("model", "draft"):
     if not p.get(key):
         continue
-    repo, fname = p[key]
+    repo, fname, *rev = p[key]
+    rev = rev[0] if rev else None
     files = [fname]
     if "-00001-of-" in fname:  # split GGUF: fetch every shard
         n = int(fname.split("-of-")[1].split(".")[0])
         files = [fname.replace("-00001-of-", f"-{i:05d}-of-") for i in range(1, n + 1)]
     for f in files:
-        if hfcache.resolve(repo, f):
+        if hfcache.resolve(repo, f, rev):
             print(f"  cached  {repo}/{f}")
             continue
-        print(f"  fetch   {repo}/{f}")
-        subprocess.run([".venv/bin/hf", "download", repo, f, "--quiet"], check=True)
+        print(f"  fetch   {repo}/{f}" + (f" @ {rev[:12]}" if rev else ""))
+        subprocess.run([".venv/bin/hf", "download", repo, f, "--quiet"]
+                       + (["--revision", rev] if rev else []), check=True)
 print(f"profile {name} ready")
 EOF
 
