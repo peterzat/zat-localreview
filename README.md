@@ -224,7 +224,8 @@ defect-free review; findings per defect commit; slowest case):
 | Qwen2.5-Coder-14B (the August incumbent) | 0 | 0 | 0.1 | 46 s | finds nothing real |
 | North Mini Code 1.0, 1024-token budget | not judged | 26.9 actionable* | 52 | 438 s | volume |
 | Devstral Small 2 24B | stopped | | | over 600 s on 4 cases | over the gate |
-| Ternary Bonsai 2.5 27B (Q2_0, 12 GB), one sample | 10.5 (13, 8) | 3.1 | 9.4 | 180 s | matches one Gemma 4 sample at 3x the time; union pending |
+| Ternary Bonsai 2.5 27B (Q2_0, 12 GB), one sample | 10.5 (13, 8) | 3.1 | 9.4 | 180 s | matches one Gemma 4 sample at 3x the time |
+| Ternary Bonsai 2.5 27B, union of 3 samples | 10 | not judged | 17.0 | 396 s | dominated: 88 s median per commit (Gemma's union: 13 s), 3 cases past the 270 s deadline |
 | Flint 1.1 Q3, 1024-token budget | 7 | 3.75 | 10.6 | 309 s | dominated; most chunks hit the output cap |
 
 \* Actionable findings per clean diff, not judged; the volume settles it.
