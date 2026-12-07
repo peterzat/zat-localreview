@@ -124,6 +124,15 @@ def test_all_chunks_failed_is_not_clean(env):
     assert "no chunk was reviewed" in p.stderr
 
 
+def test_server_load_stops_at_deadline(env):
+    e, tmp = env
+    p, wall = run_review(e, tmp, FAKE_MODE="hang", FAKE_SLEEP="60", ZLR_DEADLINE="4")
+    assert p.returncode == 0
+    assert wall < 15, f"took {wall:.1f}s; the server wait ignored the deadline"
+    assert p.stdout == ""
+    assert "[local] review failed" in p.stderr
+
+
 def test_deadline_returns_partial_promptly(env):
     e, tmp = env
     p, wall = run_review(e, tmp, FAKE_MODE="slow", FAKE_SLEEP="30", ZLR_DEADLINE="4")

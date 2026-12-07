@@ -89,12 +89,19 @@ def signal_and_wait(pid, sig, polls=100):
     return False
 
 
-def ensure_server(prof):
+def ensure_server(prof, deadline=None):
     """Return the socket path of a server running prof, starting one if
-    needed. Holds a lock so concurrent reviews start at most one server."""
+    needed. Holds a lock so concurrent reviews start at most one server.
+    Every wait ends by the review deadline, so a wedged load costs the
+    review its local findings, not zat.env's whole provider timeout."""
+    def left():
+        if deadline is None:
+            return START_TIMEOUT
+        return max(1.0, min(START_TIMEOUT, deadline - time.monotonic()))
+
     rd = server.runtime_dir()
     sock, pidfile = rd / "llama.sock", rd / "server.pid"
-    with server.Lock(rd / "start.lock", timeout=START_TIMEOUT):
+    with server.Lock(rd / "start.lock", timeout=left()):
         pid, running = read_pidfile(pidfile)
         alive = pid is not None and pid_alive(pid)
         if alive and running == prof["name"] and client.health(sock) == "ok":
@@ -108,7 +115,7 @@ def ensure_server(prof):
         elif alive:
             # Alive but not answering: still loading, or wedged.
             try:
-                server.wait_ready(sock, timeout=START_TIMEOUT)
+                server.wait_ready(sock, timeout=left())
                 return sock
             except RuntimeError:
                 status("server is not answering; restarting it")
@@ -118,7 +125,7 @@ def ensure_server(prof):
         proc = server.start(prof, sock, rd / "server.log", detach=True,
                             sleep_idle=sleep_idle)
         pidfile.write_text(f"{proc.pid} {prof['name']}\n")
-        server.wait_ready(sock, proc, timeout=START_TIMEOUT)
+        server.wait_ready(sock, proc, timeout=left())
         status(f"started {prof['name']} in {time.monotonic() - t0:.1f}s")
         return sock
 
@@ -153,7 +160,7 @@ def main():
         return 0
 
     try:
-        sock = ensure_server(prof)
+        sock = ensure_server(prof, deadline)
         # zat.env runs the reviewer from the repo under review, so the
         # working tree holds the diff's new side; context.add checks that
         # before using it (an `external` range may not match).
