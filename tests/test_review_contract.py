@@ -142,6 +142,19 @@ def test_server_load_stops_at_deadline(env):
     assert "[local] review failed" in p.stderr
 
 
+def test_loading_server_not_killed_at_deadline(env):
+    e, tmp = env
+    run_review(e, tmp, FAKE_MODE="hang", FAKE_SLEEP="60", ZLR_DEADLINE="4")
+    pidfile = Path(e["XDG_RUNTIME_DIR"]) / "zat-localreview" / "server.pid"
+    pid = int(pidfile.read_text().split()[0])
+    p, _ = run_review(e, tmp, FAKE_MODE="hang", FAKE_SLEEP="60", ZLR_DEADLINE="4")
+    assert p.returncode == 0
+    assert p.stdout == ""
+    assert "restarting" not in p.stderr
+    assert Path(f"/proc/{pid}/comm").read_text().strip() == "llama-server"
+    assert int(pidfile.read_text().split()[0]) == pid
+
+
 def test_deadline_returns_partial_promptly(env):
     e, tmp = env
     p, wall = run_review(e, tmp, FAKE_MODE="slow", FAKE_SLEEP="30", ZLR_DEADLINE="4")

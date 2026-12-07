@@ -114,10 +114,15 @@ def ensure_server(prof, deadline=None):
                 signal_and_wait(pid, 9)
         elif alive:
             # Alive but not answering: still loading, or wedged.
+            wait = left()
             try:
-                server.wait_ready(sock, timeout=left())
+                server.wait_ready(sock, timeout=wait)
                 return sock
             except RuntimeError:
+                if wait < START_TIMEOUT:
+                    # The deadline, not a stall, ended the wait: leave the
+                    # load running for the next review.
+                    raise
                 status("server is not answering; restarting it")
                 signal_and_wait(pid, 9)
         sleep_idle = int(env_number("ZLR_SLEEP_IDLE", 1800, int))
