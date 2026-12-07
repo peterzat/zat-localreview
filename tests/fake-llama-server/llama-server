@@ -9,6 +9,8 @@ process that is one. Behavior is set by FAKE_MODE:
   crash  exit 3 before listening
   hang   sleep FAKE_SLEEP seconds before listening (a load that never ends)
   error  every chat returns HTTP 500
+  kvfull the first chat for each prompt returns llama-server's HTTP 500 for a
+         full KV cache; a retry of the same prompt succeeds
   messy  findings wrapped in markdown list/bold noise
   vote   with "n" > 1, every completion carries one shared finding and the
          first also carries one of its own (for agreement voting)
@@ -19,6 +21,7 @@ import os
 import re
 import socketserver
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
@@ -63,6 +66,15 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/v1/chat/completions":
             if MODE == "error":
                 return self._send(500, {"error": {"code": 500, "message": "fake failure"}})
+            if MODE == "kvfull":
+                key = req["messages"][-1]["content"]
+                with SEEN_LOCK:
+                    first = key not in SEEN
+                    SEEN.add(key)
+                if first:
+                    return self._send(500, {"error": {
+                        "code": 500, "message": "Context size has been exceeded.",
+                        "type": "server_error"}})
             if MODE == "slow":
                 time.sleep(float(os.environ.get("FAKE_SLEEP", "5")))
             user = req["messages"][-1]["content"]
@@ -82,6 +94,9 @@ class H(BaseHTTPRequestHandler):
                 "usage": {"prompt_tokens": len(user.split()), "completion_tokens": 7},
                 "timings": {"predicted_per_second": 100.0}})
         self._send(404, {})
+
+
+SEEN, SEEN_LOCK = set(), threading.Lock()
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

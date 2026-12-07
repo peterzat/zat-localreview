@@ -116,6 +116,15 @@ def test_server_crash_fails_open(env):
     assert "[local] review failed" in p.stderr
 
 
+def test_full_kv_cache_chunks_are_retried_alone(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, FAKE_MODE="kvfull")
+    assert p.returncode == 0
+    assert "retried one at a time" in p.stderr
+    assert "A chunk failed" not in p.stderr
+    assert p.stdout.startswith("[WARN] ")
+
+
 def test_all_chunks_failed_is_not_clean(env):
     e, tmp = env
     p, _ = run_review(e, tmp, FAKE_MODE="error")

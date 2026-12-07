@@ -10,6 +10,10 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from . import annotate, chunking, client, context, findings, hints, vote
 
 
+# llama-server's error when no KV cells are free for a batch.
+KV_FULL = "Context size has been exceeded"
+
+
 def chunk_budget(profile, system_tokens):
     """Tokens one chunk's user message may use.
 
@@ -67,35 +71,54 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
                                {"role": "user", "content": chunks[i]}],
                         params, timeout=request_timeout)
         r["wall"] = time.monotonic() - t
-        return i, r
+        return r
 
     complete = True
-    pool = ThreadPoolExecutor(max_workers=workers)
-    try:
-        pending = {pool.submit(run, i) for i in range(len(chunks))}
-        while pending:
-            timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
-            done, pending = wait(pending, timeout=timeout, return_when=FIRST_COMPLETED)
-            for fut in done:
-                try:
-                    i, r = fut.result()
-                    records[i] = r
-                except Exception as e:  # one chunk failing must not lose the rest
-                    notes.append(f"A chunk failed: {type(e).__name__}: {str(e)[:200]}")
-            if deadline is not None and time.monotonic() >= deadline and pending:
-                complete = False
-                notes.append(f"Deadline reached: {len(pending)} of {len(chunks)} "
-                             "chunks not reviewed")
-                for fut in pending:
-                    fut.cancel()
-                break
-    except BaseException:  # an interrupt must not wait out in-flight requests
-        complete = False
-        raise
-    finally:
-        # Do not wait for abandoned in-flight requests; the server finishes
-        # them on its own and the socket closes when they return.
-        pool.shutdown(wait=complete, cancel_futures=True)
+
+    def drain(indices, n_workers, set_aside_full):
+        """Run chunks n_workers at a time until done or the deadline. With
+        set_aside_full, a chunk the server refused for want of KV space is
+        returned for a retry instead of recorded as failed."""
+        nonlocal complete
+        full = []
+        pool = ThreadPoolExecutor(max_workers=n_workers)
+        try:
+            pending = {pool.submit(run, i): i for i in indices}
+            while pending:
+                timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
+                done, _ = wait(pending, timeout=timeout, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    i = pending.pop(fut)
+                    try:
+                        records[i] = fut.result()
+                    except Exception as e:  # one chunk failing must not lose the rest
+                        if set_aside_full and KV_FULL in str(e):
+                            full.append(i)
+                        else:
+                            notes.append(f"A chunk failed: {type(e).__name__}: {str(e)[:200]}")
+                if deadline is not None and time.monotonic() >= deadline and pending:
+                    complete = False
+                    notes.append(f"Deadline reached: {len(pending) + len(full)} of "
+                                 f"{len(chunks)} chunks not reviewed")
+                    for fut in pending:
+                        fut.cancel()
+                    break
+        except BaseException:  # an interrupt must not wait out in-flight requests
+            complete = False
+            raise
+        finally:
+            # Do not wait for abandoned in-flight requests; the server finishes
+            # them on its own and the socket closes when they return.
+            pool.shutdown(wait=complete, cancel_futures=True)
+        return full
+
+    full = drain(range(len(chunks)), workers, set_aside_full=True)
+    if full and complete:
+        # Measured on a 63-file diff (December 2026): two near-budget chunks
+        # running together can fill the unified KV cache, prompt caching on
+        # or off, and the server fails both. Each fits on its own.
+        notes.append(f"{len(full)} chunk(s) hit a full KV cache; retried one at a time")
+        drain(full, 1, set_aside_full=False)
 
     for r in records:
         if r and samples > 1:
