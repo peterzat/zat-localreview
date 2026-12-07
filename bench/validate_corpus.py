@@ -50,8 +50,22 @@ def added_lines(repo, sha, path):
     return added
 
 
+SHA = re.compile(r"^[0-9a-f]{7,40}$")
+REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def bad_fields(entry):
+    """Values that reach git argv and ~/src paths (as bakeoff.manifest_errors)."""
+    errs = [] if REPO_NAME.match(entry.get("repo", "")) else ["bad repo name"]
+    errs += [f"bad {k}" for k in ("intro_sha", "fix_sha", "sha")
+             if k in entry and not SHA.match(entry[k])]
+    return errs
+
+
 def check_defect(d):
-    errs = []
+    errs = bad_fields(d)
+    if errs:
+        return errs
     repo = d["repo"]
     for k in ("intro_sha", "fix_sha"):
         if git(repo, "cat-file", "-e", d[k] + "^{commit}")[0] != 0:
@@ -83,6 +97,9 @@ def check_defect(d):
 
 
 def check_clean(c):
+    errs = bad_fields(c)
+    if errs:
+        return errs
     if git(c["repo"], "cat-file", "-e", c["sha"] + "^{commit}")[0] != 0:
         return ["sha missing"]
     _, diff = git(c["repo"], "show", "--format=", c["sha"])

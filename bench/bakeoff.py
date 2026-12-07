@@ -52,6 +52,20 @@ DEFECTS_PATH = BENCH / "defects.json"
 PRIVATE_MANIFEST = CACHE / "manifest-private.json"
 
 
+SHA = re.compile(r"^[0-9a-f]{7,40}$")
+REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def manifest_errors(entry):
+    """Values that reach git argv and ~/src paths: a hex commit id cannot be
+    read as an option, and a plain name cannot leave ~/src."""
+    errs = [] if REPO_NAME.match(entry.get("repo", "")) else ["bad repo name"]
+    for k in ("intro_sha", "fix_sha", "sha"):
+        if k in entry and not SHA.match(entry[k]):
+            errs.append(f"bad {k}")
+    return errs
+
+
 def load_manifest():
     """bench/defects.json plus the private-repo entries, when this machine
     has them. The public repo carries only the former."""
@@ -61,6 +75,10 @@ def load_manifest():
         private = json.loads(PRIVATE_MANIFEST.read_text())
         manifest["defects"] += private.get("defects", [])
         manifest["clean"] += private.get("clean", [])
+    for e in manifest["defects"] + manifest["clean"]:
+        errs = manifest_errors(e)
+        if errs:
+            raise ValueError(f"manifest entry {e.get('id') or e.get('sha')}: {', '.join(errs)}")
     return manifest
 
 

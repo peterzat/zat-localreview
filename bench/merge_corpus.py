@@ -19,7 +19,9 @@ KEEP = ("id", "repo", "intro_sha", "fix_sha", "path", "start", "end",
 
 ap = argparse.ArgumentParser(description=__doc__,
                              formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--private", default="", help="comma-separated private repo names")
+# Required, so a forgotten flag cannot publish private entries ("" for none).
+ap.add_argument("--private", required=True,
+                help="comma-separated private repo names; their entries stay in bench/cache")
 ap.add_argument("files", nargs="+")
 a = ap.parse_args()
 private = {r for r in a.private.split(",") if r}
