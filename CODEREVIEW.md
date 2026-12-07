@@ -1,49 +1,46 @@
-## Review — 2026-12-07 (commit: ec8f32a)
+## Review — 2026-12-07 (commit: 05fca73)
 
-**Summary:** Full review of 9 unpushed commits against origin/main (22 files, +357/-83): follow-ups to the first review (KV-full retry, deadline-bounded server start, runtime dir under ~/.cache, model revision pin, linear location regex, line-list parsing, manifest validation, docs), plus one /codefix cycle. Tests: 73 passed before, 74 after (one contract test added). No BLOCKs. One WARN remains and needs a user decision.
+**Summary:** Refresh review of 1 unpushed commit against origin/main (7 files, +33/-23): no verdict when no chunk finished before the deadline, KV-cache note wording, fullmatch in manifest validation, integration guide log path. Tests: 74 passed at baseline, 76 after one /codefix cycle (two contract tests added). No BLOCKs; both WARNs fixed.
 
 **External reviewers:**
-[local] gemma4-union3 (off) -- 22 chunks, 4309 tokens out, 31.2s -- local inference -- $0.00
+[local] gemma4-union3 (off) -- 7 chunks, 1019 tokens out, 7.8s -- local inference -- $0.00
 [qwen] Gemma 4 26B-A4B (3-sample union) -- local inference -- $0.00
 
 **Built-in review:**
-`/code-review high`: 8 findings, 8 kept after Step 6 (1 WARN, 7 NOTE).
+`/code-review high`: 5 findings, 5 kept after Step 6 (1 WARN, 4 NOTE).
 
 ### Findings
 
-[WARN] review.py:186 — A review the deadline cut off before any chunk finished prints "No issues found.", which zat.env relays as a clean verdict for an unreviewed diff. (also security) Requires a user decision; not for /codefix.
-  Evidence: The guard at review.py:181 that suppresses stdout when no chunk ran applies only when `result["complete"]` is True. On the deadline path, `findings.render([])` prints NO_ISSUES. This diff makes that path easier to reach: ensure_server now returns as soon as the server is ready, even when that is a few seconds before the deadline, where before a late start ran past 300 s and zat.env discarded the output. A server whose /health is ok but whose chat requests hang reaches the same output. tests/test_review_contract.py:164 (`test_deadline_returns_partial_promptly`) asserts the current output, so it was a deliberate choice.
-  Suggested fix: choose one, and update that test to match. (a) Print nothing on stdout when the review is incomplete and no chunk finished (the narrow twin of the earlier fix to the complete case). (b) Print nothing whenever the review is incomplete and found nothing (security's proposal; it also drops a partial clean verdict on a review where some chunks ran).
+[WARN] review.py:181 — A review that produced zero chunks printed "No issues found.", a clean verdict for input the model never saw. The new guard `result["chunks"] and all(...)` skipped the empty case that the old `result["complete"] and all(...)` caught (`all([])` is True); zlr/chunking.py:132 returns `[]` when the system prompt leaves no budget. (also claude-code, also security) Fixed.
 
-[WARN] review.py:117 — A server that was still loading was SIGKILLed and restarted when the deadline, not a real stall, ended the readiness wait. (also claude-code) Fixed.
+[WARN] review.py:151 — Input that was not valid UTF-8 made review.py exit 1 with a traceback, breaking the "exit 0 always" contract; the handler caught only OSError. Pre-existing. (security) Fixed.
 
-[NOTE] review.py:122 — A consequence of the fix above: with ZLR_DEADLINE at or below about 120 s, every wait on a server that is not answering is cut short by the deadline, so no review restarts a wedged server; it stays until `./gpu-release`. Under the default 270 s the restart path is unchanged. (security)
+[NOTE] review.py:150 — A consequence of the fix above: invalid bytes are replaced silently. In a Shift-JIS, Big5 or GBK file, a replaced lead byte can expose a trailing `\` that escapes a quote, so the model reads code as a string that Python executes (security reproduced this in-process; not tested against a real model). zat.env's other providers read the file through `jq --rawfile`, which replaces the same way. Suggested: decode strictly first, and on failure decode with replacement and print a status line, asserted in `test_non_utf8_input_exits_zero`. (security, low confidence)
 
-[NOTE] zlr/reviewer.py:120 — The note "N chunk(s) hit a full KV cache; retried one at a time" is added before the retry runs, so it also appears when the deadline stops the retry before any chunk is sent again. Adding it after the retry drain, with the number of chunks that completed, would be accurate. (claude-code)
+[NOTE] review.py:187 — A partial review whose finished chunks found nothing still prints "No issues found."; PARTIAL appears only on stderr, which review-external.sh does not relay as part of the verdict. This is option (b) of the prior review's WARN; this commit chose (a). It is a deliberate choice but is not recorded under Accepted Risks: either record it there or adopt (b). (also claude-code, also security)
 
-[NOTE] zlr/server.py:41 — Without XDG_RUNTIME_DIR, server.log is now on persistent disk under ~/.cache and is appended to without rotation, so it grows across reboots. integration/integration-guide.md:72 still describes the log as being in tmpfs. (claude-code)
+[NOTE] review.py:191 — PARTIAL marks only the deadline case. A hunk over the chunk budget is truncated at the first line that does not fit (zlr/chunking.py), a file whose `diff --git` line alone is over budget is dropped entirely, and a chunk that fails outright is skipped, yet the verdict prints without PARTIAL. Security confirmed that code after a long line in an oversized new file was never sent and stdout was an unmarked "No issues found." Pre-existing. (security)
 
-[NOTE] zlr/server.py:41 — The fallback socket path is `<XDG_CACHE_HOME>/zat-localreview-run/zat-localreview/llama.sock`. A cache path longer than about 59 bytes exceeds the 107-byte AF_UNIX limit, and the only symptom is a generic "not ready" failure. The default path is 65 bytes. (claude-code)
+[NOTE] integration/integration-guide.md:73 — The fallback path is split across two lines inside a code span, so it renders as `~/.cache/zat-localreview-run/ zat-localreview/` with a space, and it omits that zlr/server.py:40 uses `$XDG_CACHE_HOME` when set. `${XDG_CACHE_HOME:-~/.cache}/zat-localreview-run/zat-localreview/` on one line would be exact. (also claude-code)
 
-[NOTE] zlr/server.py:41 — The fallback directory survives reboots, unlike tmpfs and the old /tmp location, so a stale server.pid survives too. pid_alive (review.py:69) matches by process name only, so if a recycled PID belongs to another llama-server (a bakeoff server), the stale-socket path can SIGKILL it. Unlikely. (low confidence)
+[NOTE] bench/validate_corpus.py:59 — `bad_fields` has no test; the new trailing-newline case covers only bakeoff.manifest_errors, so the duplicated patterns (bakeoff.py:55) can drift silently. (also claude-code)
 
-[NOTE] zlr/hfcache.py:29 — With a revision pinned, resolve() accepts only that snapshot. A machine that cached the model at another snapshot loses local review (fail-open, "run setup.sh" on stderr) until setup.sh is re-run. This machine has c099eb48. This is the intended behavior; the README could say that setup.sh must be re-run after updating. (claude-code)
+[NOTE] bench/bakeoff.py:62 — A manifest value that is not a string (null, int) raises TypeError from `fullmatch` without naming the entry, instead of the intended "bad repo name" / "bad sha" ValueError. Same at bench/validate_corpus.py:59. Pre-existing (`match` behaved the same); the scripts still stop. (claude-code)
 
-[NOTE] zlr/vote.py:38 — Unlocated findings are never merged, so in the union profile three samples that raise the same unlocated problem in different words give three lines (findings.merge drops only exact duplicates). The commit reports that all 128 unlocated findings in the union runs were line lists, which now parse, so this should be rare. (claude-code)
+[NOTE] 05fca73 — One commit carries four unrelated follow-ups (verdict guard, note wording, manifest regex, guide text). Each is a direct fix of a prior-review finding, a few lines long, and itemized in the commit message, so it is noted rather than blocked. (medium confidence)
 
-[NOTE] bench/validate_corpus.py:53 — SHA and REPO_NAME, and the field check, are copied from bench/bakeoff.py:55, and the two copies can drift. (also claude-code) Both patterns end in `$`, which accepts a trailing newline; that is harmless here, but `\Z` or `fullmatch` would be exact. (qwen) `{7,40}` lowercase also refuses SHA-256 repositories and uppercase ids, and one bad entry stops every bench script. (claude-code)
+[NOTE] Carried from the prior review, unchanged by this push: review.py:122 (deadline at or below about 120 s means a wedged server is never restarted); zlr/server.py:41 (fallback server.log grows without rotation; fallback socket path near the AF_UNIX limit; stale server.pid survives reboots); zlr/hfcache.py:29 (pinned revision requires re-running setup.sh); zlr/vote.py:38 (unlocated findings never merged); setup.sh:25 (unpinned tools); bench/merge_corpus.py:35 (`--private` denylist); integration/integration-guide.md:59 (keeping the local reviewer when a diff holds a secret). (security carried setup.sh, merge_corpus.py, and integration-guide.md:59.)
 
-[NOTE] setup.sh:25 — pip is upgraded to its latest version, the dev tools are unpinned, profiles other than the default are not revision-pinned, and no content hash is recorded for model files. (security; narrowed since the last review)
+[NOTE] zlr/vote.py:13 — The union merges by location only, so a NOTE can hide a BLOCK within 2 lines. Accepted; see Accepted Risks.
 
-[NOTE] bench/merge_corpus.py:35 — `--private` is now required but is still a denylist. A typo or a missing name sends that repo's labels and evidence, which quote private code, into the tracked bench/defects.json. (security; narrowed since the last review)
+External reviewer (qwen tag; this repo's own gemma4-union3) raised 6 findings (3 BLOCK, 3 WARN). Each was checked against the code; all are invalid. Every use of SHA and REPO_NAME calls `fullmatch` (bakeoff.py:62-64, validate_corpus.py:59-61), so the removed anchors allow no partial match; `os._exit` at review.py:203 is the documented design for abandoned request threads; `p.stdout == ""` is the contract being tested.
 
-[NOTE] zlr/vote.py:13 — The union still merges by location only, so a NOTE can hide a BLOCK within 2 lines (the prior review's WARN). The user measured the alternative and chose not to adopt it; see Accepted Risks.
-
-External reviewer (qwen tag; this repo's own gemma4-union3) raised 25 findings (11 BLOCK, 12 WARN, 2 NOTE). Each was checked against the code. All but one are invalid: for example `left()` is floored at 1.0 s (review.py:100), `lstat` does not raise on a dangling link (hfcache.py:40), REPO_NAME cannot contain `/` (validate_corpus.py:59), and the line-list regex intentionally keeps only the first line (findings.py:24). The exception, the `$` trailing-newline point, is merged into the validate_corpus.py NOTE.
+The prior review's WARN at review.py:186 (deadline before any chunk finished printed a clean verdict) is resolved by this commit, with `test_deadline_returns_partial_promptly` updated. The prior NOTE at zlr/reviewer.py:120 is resolved by the rewording.
 
 ### Fixes Applied
 
-- [WARN] review.py:117 — (also claude-code) the "alive but not answering" branch records its wait; when the wait was shorter than START_TIMEOUT (the deadline ended it), it re-raises without signalling the server, so the load continues for the next review. Kill and restart still follow a full START_TIMEOUT wait. New contract test `test_loading_server_not_killed_at_deadline`.
+- [WARN] review.py:181 — (also claude-code, also security) dropped the `result["chunks"] and` term so an empty chunk list takes the "no chunk was reviewed, skipping" path with empty stdout. New contract test `test_no_room_for_input_is_not_clean` (20,000-word system prompt).
+- [WARN] review.py:151 — (security) both input files are read with `read_text(errors="replace")`, so a diff with invalid UTF-8 is still reviewed and the exit status is 0. New contract test `test_non_utf8_input_exits_zero`.
 
 ### Accepted Risks
 
@@ -51,6 +48,6 @@ External reviewer (qwen tag; this repo's own gemma4-union3) raised 25 findings (
 - Author attribution in LICENSE, NOTICE and README (Apache-2.0, intended). Recorded in SECURITY.md Accepted Risks, 2026-12-07.
 
 ---
-*Prior review (2026-12-07): first-ever full review of the whole tree at 9c30500; three WARNs fixed, two WARNs (KV-cache exhaustion, union severity loss) and 11 NOTEs left for decision. This push resolves the KV-cache WARN with a retry, settles the union WARN as an accepted risk, and fixes most of the NOTEs.*
+*Prior review (2026-12-07): full review of 9 commits at ec8f32a; one WARN fixed (loading server killed at the deadline), one WARN left for a user decision (clean verdict when the deadline came before any chunk finished, resolved by this push with option (a)), and 12 NOTEs.*
 
-<!-- REVIEW_META: {"date":"2026-12-07","commit":"ec8f32a","reviewed_up_to":"ec8f32a1ecfa25dbc316a664c01ef36df4c86071","base":"origin/main","tier":"full","block":0,"warn":1,"note":12} -->
+<!-- REVIEW_META: {"date":"2026-12-07","commit":"05fca73","reviewed_up_to":"05fca73c8c7b7bfc3ec3977efab6bf2583ba1c44","base":"origin/main","tier":"refresh","block":0,"warn":2,"note":10} -->

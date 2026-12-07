@@ -166,6 +166,24 @@ def test_deadline_returns_partial_promptly(env):
     assert "no chunk was reviewed" in p.stderr
 
 
+def test_no_room_for_input_is_not_clean(env):
+    e, tmp = env
+    # The fake tokenizer counts words; this leaves no budget in a 16k slot.
+    (tmp / "system.txt").write_text("word " * 20000)
+    p, _ = run_review(e, tmp)
+    assert p.returncode == 0
+    assert p.stdout == ""
+    assert "no chunk was reviewed" in p.stderr
+
+
+def test_non_utf8_input_exits_zero(env):
+    e, tmp = env
+    (tmp / "input.txt").write_bytes(DIFF.encode().replace(b"w = 2", b"w = '\xff\xfe'"))
+    p, _ = run_review(e, tmp)
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.startswith("[WARN] ")
+
+
 def test_empty_input(env):
     e, tmp = env
     (tmp / "input.txt").write_text("  \n")

@@ -147,8 +147,8 @@ def main():
         return 0
 
     try:
-        system_prompt = Path(args.system).read_text()
-        user_input = Path(args.input).read_text()
+        system_prompt = Path(args.system).read_text(errors="replace")
+        user_input = Path(args.input).read_text(errors="replace")
     except OSError as e:
         status(f"cannot read input: {e}")
         return 0
@@ -178,9 +178,9 @@ def main():
 
     for note in result["notes"]:
         status(note)
-    if result["chunks"] and all(c["finish"] == "not-run" for c in result["chunks"]):
-        # Nothing was reviewed (every chunk failed, or the deadline came
-        # first): a clean verdict here would be false.
+    if all(c["finish"] == "not-run" for c in result["chunks"]):
+        # Nothing was reviewed (no chunk fit, every chunk failed, or the
+        # deadline came first): a clean verdict here would be false.
         status(f"{prof['name']} -- no chunk was reviewed, skipping")
         return finish(result["complete"])
     found = result["findings"]
