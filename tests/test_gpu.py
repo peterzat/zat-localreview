@@ -35,6 +35,11 @@ def test_apps_by_base_name(monkeypatch):
     assert [gpu.describe(a) for a in apps] == ["4242 python 8192 MiB", "77 odd,name ? MiB"]
 
 
+def test_apps_name_not_utf8(monkeypatch):
+    monkeypatch.setenv("FAKE_SMI_APPS", "4242,/opt/bad\udcffname,512")
+    assert gpu.compute_apps() == [(4242, "bad\ufffdname", 512)]
+
+
 def test_no_apps(monkeypatch):
     assert gpu.compute_apps() == []
 

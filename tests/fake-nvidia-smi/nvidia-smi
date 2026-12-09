@@ -24,6 +24,8 @@ if query.startswith("--query-gpu="):
     print(os.environ.get("FAKE_SMI_FREE", "20000"))
 elif query.startswith("--query-compute-apps="):
     for app in filter(None, os.environ.get("FAKE_SMI_APPS", "").split(";")):
-        print(", ".join(app.split(",")))
+        # Bytes, so a name that is not UTF-8 ("\udcff" via the environment)
+        # reaches stdout as it would from the driver.
+        sys.stdout.buffer.write(os.fsencode(", ".join(app.split(","))) + b"\n")
 else:
     sys.exit(2)

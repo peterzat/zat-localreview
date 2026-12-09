@@ -83,7 +83,7 @@ def pid_alive(pid):
     process's child keeps its name as a zombie until reaped; that is not
     alive either."""
     try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
+        stat = Path(f"/proc/{pid}/stat").read_text(errors="replace")
     except OSError:
         return False
     # "pid (comm) state ...", where comm may itself hold ") ".

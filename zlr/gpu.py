@@ -22,7 +22,7 @@ def _query(what, fields):
     argv = ["nvidia-smi", f"--query-{what}={fields}", "--format=csv,noheader,nounits"]
     try:
         p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=TIMEOUT)
+                           encoding="utf-8", errors="replace", timeout=TIMEOUT)
     except FileNotFoundError:
         raise QueryError("nvidia-smi not found") from None
     except subprocess.TimeoutExpired:
