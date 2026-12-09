@@ -33,7 +33,8 @@ def chunk_budget(profile, system_tokens):
 def review(sock, profile, system_prompt, user_input, deadline=None,
            request_timeout=600.0, cache_prompt=True, read_file=None):
     """Returns a dict: findings (list), chunks (per-chunk records), notes,
-    wall (seconds), complete (False if the deadline cut chunks off).
+    wall (seconds), complete (False if the deadline cut chunks off), failed
+    (chunks whose request failed; they are not reviewed either).
 
     read_file(path) returns a file's new version for context (zlr/context.py)
     when the profile asks for it; None means no file context."""
@@ -74,12 +75,13 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
         return r
 
     complete = True
+    failed = 0
 
     def drain(indices, n_workers, set_aside_full):
         """Run chunks n_workers at a time until done or the deadline. With
         set_aside_full, a chunk the server refused for want of KV space is
         returned for a retry instead of recorded as failed."""
-        nonlocal complete
+        nonlocal complete, failed
         full = []
         pool = ThreadPoolExecutor(max_workers=n_workers)
         try:
@@ -95,6 +97,7 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
                         if set_aside_full and KV_FULL in str(e):
                             full.append(i)
                         else:
+                            failed += 1
                             notes.append(f"A chunk failed: {type(e).__name__}: {str(e)[:200]}")
                 if deadline is not None and time.monotonic() >= deadline and pending:
                     complete = False
@@ -145,4 +148,5 @@ def review(sock, profile, system_prompt, user_input, deadline=None,
         "notes": notes,
         "wall": time.monotonic() - t0,
         "complete": complete,
+        "failed": failed,
     }

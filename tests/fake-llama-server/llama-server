@@ -7,6 +7,10 @@ process that is one. Behavior is set by FAKE_MODE:
   ok     every chat returns one finding naming the chunk's first file
   slow   every chat sleeps FAKE_SLEEP seconds first
   crash  exit 3 before listening
+  loadoom  log llama-server's errors for a load that ran out of VRAM, exit 1
+  die    the chat for src/b.py waits up to FAKE_SLEEP seconds (default 10)
+         for another chat to finish, then logs a CUDA out-of-memory error
+         and exits (a server dying mid-review)
   hang   sleep FAKE_SLEEP seconds before listening (a load that never ends)
   error  every chat returns HTTP 500
   kvfull the first chat for each prompt returns llama-server's HTTP 500 for a
@@ -14,6 +18,9 @@ process that is one. Behavior is set by FAKE_MODE:
   messy  findings wrapped in markdown list/bold noise
   vote   with "n" > 1, every completion carries one shared finding and the
          first also carries one of its own (for agreement voting)
+  wakeoom  the first /tokenize logs a CUDA allocation failure and exits (a
+         sleeping server that cannot reload its model)
+FAKE_SLEEPING=1 makes GET /props report a sleeping server.
 """
 
 import json
@@ -32,6 +39,17 @@ alias = args[args.index("--alias") + 1] if "--alias" in args else "fake"
 
 if MODE == "crash":
     sys.exit(3)
+if MODE == "loadoom":
+    # Lines from a real failed load (December 2026), benign probe first.
+    sys.stderr.write(
+        "0.00.722.152 E llama_init_from_model: failed to initialize the context: "
+        "Gemma4Assistant requires ctx_other to be set (this warning is normal during memory fitting)\n"
+        "0.04.408.792 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 132.17 MiB "
+        "on device 0: cudaMalloc failed: out of memory\n"
+        "0.04.408.797 E graph_reserve: failed to allocate compute buffers\n"
+        "0.04.409.228 E srv    load_model: failed to create MTP context\n"
+        "0.04.410.180 E srv  server_run_i: exiting due to model loading error\n")
+    sys.exit(1)
 if MODE == "hang":
     time.sleep(float(os.environ.get("FAKE_SLEEP", "60")))
 
@@ -55,13 +73,19 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/health":
             return self._send(200, {"status": "ok"})
         if self.path == "/props":
-            return self._send(200, {"model_alias": alias})
+            return self._send(200, {"model_alias": alias,
+                                    "is_sleeping": os.environ.get("FAKE_SLEEPING") == "1"})
         self._send(404, {})
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         req = json.loads(self.rfile.read(n) or b"{}")
         if self.path == "/tokenize":
+            if MODE == "wakeoom":
+                sys.stderr.write("0.00.004.000 E ggml_backend_cuda_buffer_type_alloc_buffer: "
+                                 "allocating 9000.00 MiB on device 0: cudaMalloc failed: out of memory\n")
+                sys.stderr.flush()
+                os._exit(1)
             return self._send(200, {"tokens": req["content"].split()})
         if self.path == "/v1/chat/completions":
             if MODE == "error":
@@ -78,6 +102,15 @@ class H(BaseHTTPRequestHandler):
             if MODE == "slow":
                 time.sleep(float(os.environ.get("FAKE_SLEEP", "5")))
             user = req["messages"][-1]["content"]
+            if MODE == "die" and "+++ b/src/b.py" in user:
+                ANSWERED.wait(float(os.environ.get("FAKE_SLEEP", "10")))
+                time.sleep(0.2)  # let that answer reach the client
+                sys.stderr.write(
+                    "/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu:117: CUDA error\n"
+                    "0.43.870.020 E CUDA error: out of memory\n"
+                    "0.43.870.023 E   current device: 0, in function ggml_cuda_graph_launch_chunk\n")
+                sys.stderr.flush()
+                os._exit(134)
             m = re.search(r"^\+\+\+ b/(\S+)", user, re.M)
             path = m.group(1) if m else "unknown"
             line = f"[WARN] {path}:1 -- fake finding"
@@ -88,15 +121,18 @@ class H(BaseHTTPRequestHandler):
             if MODE == "vote":
                 contents = [line + (f"\n[WARN] {path}:40 -- lone finding" if i == 0 else "")
                             for i in range(n)]
-            return self._send(200, {
+            self._send(200, {
                 "choices": [{"message": {"content": c}, "finish_reason": "stop"}
                             for c in contents],
                 "usage": {"prompt_tokens": len(user.split()), "completion_tokens": 7},
                 "timings": {"predicted_per_second": 100.0}})
+            ANSWERED.set()
+            return
         self._send(404, {})
 
 
 SEEN, SEEN_LOCK = set(), threading.Lock()
+ANSWERED = threading.Event()
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

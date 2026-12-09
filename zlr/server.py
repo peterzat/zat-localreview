@@ -9,6 +9,7 @@ reloads from the page cache on the next request.
 
 import fcntl
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -63,7 +64,8 @@ def build_argv(profile, sock, binary=None, sleep_idle=None, log_file=None):
             "-c", str(profile["ctx"]),
             "-np", str(profile["slots"]), "--kv-unified",
             "-fa", "on", "--jinja", "--no-webui",
-            # The card is headless and dedicated: keep 512 MiB free instead of
+            # The card is headless, and review.py loads only onto a card that
+            # is essentially free (zlr/gpu.py): keep 512 MiB free instead of
             # fit's default 1 GiB, which pushed MoE experts to host RAM.
             "--fit-target", "512",
             "--alias", profile["name"]]
@@ -80,11 +82,52 @@ def build_argv(profile, sock, binary=None, sleep_idle=None, log_file=None):
     return argv
 
 
-def wait_ready(sock, proc=None, timeout=300.0, poll=0.25):
+def log_size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+# An error line in llama-server's log ("0.04.408.792 E message"; an indented
+# message continues the line before it), or ggml_abort's "file:line: message",
+# which reaches the log without a timestamp.
+_ERROR_LINE = re.compile(r"^\d+(?:\.\d+)+ E (\S.*)$|^/\S+:\d+: (\S.*)$")
+
+
+def last_error(log_path, offset=0, limit=256 * 1024):
+    """The error line most telling of why llama-server failed, from what it
+    logged after byte offset: the last that reports running out of memory,
+    else the last error line; None when there is none. The line that comes
+    last is usually a consequence ("exiting due to model loading error"),
+    and out of memory is the failure this card sees."""
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(max(offset, log_size(log_path) - limit))
+            text = f.read().decode(errors="replace")
+    except OSError:
+        return None
+    errors = []
+    for line in text.splitlines():
+        m = _ERROR_LINE.match(line.strip())
+        # --fit probes the draft model with a context that is expected to fail.
+        if m and "this warning is normal" not in line:
+            errors.append(m.group(1) or m.group(2))
+    oom = [e for e in errors if "out of memory" in e]
+    pick = (oom or errors or [None])[-1]
+    return pick and " ".join(pick.split())[:200]
+
+
+def wait_ready(sock, proc=None, timeout=300.0, poll=0.25, log_path=None, log_offset=0):
+    """Return once the server answers /health. Raises RuntimeError if proc
+    exits first (quoting the error it logged to log_path after log_offset)
+    or after timeout seconds."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc is not None and proc.poll() is not None:
-            raise RuntimeError(f"llama-server exited with status {proc.returncode}")
+            why = last_error(log_path, log_offset) if log_path else None
+            raise RuntimeError(f"llama-server exited with status {proc.returncode}"
+                               + (f": {why}" if why else ""))
         if client.health(sock) == "ok":
             return
         time.sleep(poll)

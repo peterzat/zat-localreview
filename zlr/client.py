@@ -63,6 +63,17 @@ def health(sock_path, timeout=2.0):
     return "down"
 
 
+def sleeping(sock_path, timeout=5.0):
+    """True if GET /props says the server has unloaded its model to sleep.
+    /props does not wake it. False when the answer is unreadable: the server
+    passed /health, so it most likely still holds the model."""
+    try:
+        status, body = request(sock_path, "GET", "/props", timeout=timeout)
+    except OSError:
+        return False
+    return status == 200 and isinstance(body, dict) and body.get("is_sleeping") is True
+
+
 def tokenize(sock_path, text, timeout=60.0):
     status, body = request(sock_path, "POST", "/tokenize",
                            {"content": text, "add_special": False},

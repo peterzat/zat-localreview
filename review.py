@@ -14,7 +14,10 @@ Contract (unchanged from qwen-2.5-localreview, so call_local works as is):
 The model runs in a llama-server started on first use and left running on a
 Unix socket in $XDG_RUNTIME_DIR/zat-localreview/. It unloads the model after
 ZLR_SLEEP_IDLE seconds idle and reloads on the next review. Run ./gpu-release
-to stop it outright.
+to stop it outright. Before the model loads (a new server, or a sleeping one
+about to wake), review.py reads free VRAM with nvidia-smi and, when another
+process holds enough of the card that the load would be unreliable, skips
+with a status line naming the processes on the card.
 
 Environment:
   ZLR_PROFILE      model profile (default: see DEFAULT_PROFILE)
@@ -22,6 +25,9 @@ Environment:
   ZLR_DEADLINE     seconds before review.py returns what it has (default 270;
                    review-external.sh kills the provider at 300)
   ZLR_SLEEP_IDLE   idle seconds before the server unloads the model (1800)
+  ZLR_MIN_FREE_MIB free VRAM (MiB) the model needs before it loads (default
+                   19800); below it the review is skipped; 0 turns the
+                   check off
 """
 
 import argparse
@@ -32,18 +38,23 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from zlr import client, context, findings, profiles, reviewer, server  # noqa: E402
+from zlr import client, context, findings, gpu, profiles, reviewer, server  # noqa: E402
 
 DEFAULT_PROFILE = "gemma4-union3"  # zlr/profiles.py; chosen by the December 2026 bakeoff
 TAG = "[local]"
 START_TIMEOUT = 120.0
+# Free VRAM the default profile needs before it loads. The 20 GB card shows
+# 20,019 MiB free when idle. Measured December 2026 with another process
+# holding memory, loads at 19,799 MiB free and above succeeded, and loads at
+# 19,747, 19,727 and 19,697 failed. See README, "Sharing the GPU".
+DEFAULT_MIN_FREE_MIB = 19800
 
 
 def status(msg):
     print(f"{TAG} {msg}", file=sys.stderr, flush=True)
 
 
-def env_number(name, default, cast=float):
+def env_number(name, default, cast=float, allow_zero=False):
     raw = os.environ.get(name)
     if not raw:
         return default
@@ -52,7 +63,7 @@ def env_number(name, default, cast=float):
     except ValueError:
         status(f"ignoring {name}={raw!r}: not a number")
         return default
-    if val <= 0:
+    if val < 0 or (val == 0 and not allow_zero):
         status(f"ignoring {name}={raw!r}: must be positive")
         return default
     return val
@@ -68,11 +79,16 @@ def read_pidfile(path):
 
 def pid_alive(pid):
     """True only for a live llama-server: a recycled PID must never be
-    signalled on the strength of a stale pidfile."""
+    signalled on the strength of a stale pidfile. A server that died as this
+    process's child keeps its name as a zombie until reaped; that is not
+    alive either."""
     try:
-        return Path(f"/proc/{pid}/comm").read_text().strip() == "llama-server"
+        stat = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
         return False
+    # "pid (comm) state ...", where comm may itself hold ") ".
+    comm, _, rest = stat.partition(" (")[2].rpartition(") ")
+    return comm == "llama-server" and rest[:1] not in ("Z", "X")
 
 
 def signal_and_wait(pid, sig, polls=100):
@@ -89,11 +105,54 @@ def signal_and_wait(pid, sig, polls=100):
     return False
 
 
+class GpuBusy(Exception):
+    """Too little free VRAM to load the model reliably: skip the review."""
+
+
+def check_vram(prof, sleeping_pid=None):
+    """Raise GpuBusy when the card has less free memory than the model
+    needs. Measured December 2026, a load beside another process's memory
+    can succeed, crash mid-review or fail outright, depending on how much
+    it holds, so anything short of an essentially free card is a skip.
+    Memory held by sleeping_pid, a sleeping server about to wake, counts as
+    free: it is that server's own (about 190 MiB). Without nvidia-smi the
+    load goes ahead, as before the check existed."""
+    need = int(env_number("ZLR_MIN_FREE_MIB", DEFAULT_MIN_FREE_MIB, int, allow_zero=True))
+    if need == 0:
+        return
+    try:
+        free = gpu.free_mib()
+    except gpu.QueryError as e:
+        status(f"cannot read free VRAM ({e}); loading without the check")
+        return
+    apps, own = None, 0
+    if sleeping_pid is not None:
+        try:
+            apps = gpu.compute_apps()
+        except gpu.QueryError:
+            pass
+        own = sum(mib or 0 for pid, _, mib in apps or [] if pid == sleeping_pid)
+        free += own
+    if free >= need:
+        return
+    if apps is None:
+        try:
+            apps = gpu.compute_apps()
+        except gpu.QueryError as e:
+            apps = e
+    on_card = (f"unknown ({apps})" if isinstance(apps, Exception)
+               else ", ".join(map(gpu.describe, apps)) or "no process listed")
+    credit = f" with the sleeping server's {own}" if own else ""
+    raise GpuBusy(f"GPU busy: {free} MiB free{credit}, {prof['name']} needs "
+                  f"{need} MiB; skipping. On the card: {on_card}")
+
+
 def ensure_server(prof, deadline=None):
-    """Return the socket path of a server running prof, starting one if
+    """Return (socket path, pid) of a server running prof, starting one if
     needed. Holds a lock so concurrent reviews start at most one server.
     Every wait ends by the review deadline, so a wedged load costs the
-    review its local findings, not zat.env's whole provider timeout."""
+    review its local findings, not zat.env's whole provider timeout.
+    Raises GpuBusy rather than load the model onto a busy card."""
     def left():
         if deadline is None:
             return START_TIMEOUT
@@ -105,7 +164,11 @@ def ensure_server(prof, deadline=None):
         pid, running = read_pidfile(pidfile)
         alive = pid is not None and pid_alive(pid)
         if alive and running == prof["name"] and client.health(sock) == "ok":
-            return sock
+            # An awake server already holds its memory. A sleeping one holds
+            # about 200 MiB and reloads the model on the next request.
+            if client.sleeping(sock):
+                check_vram(prof, sleeping_pid=pid)
+            return sock, pid
         if alive and running != prof["name"]:
             status(f"replacing running server ({running}) with {prof['name']}")
             # The new server's --fit sizes by free VRAM at startup, so the old
@@ -117,7 +180,7 @@ def ensure_server(prof, deadline=None):
             wait = left()
             try:
                 server.wait_ready(sock, timeout=wait)
-                return sock
+                return sock, pid
             except RuntimeError:
                 if wait < START_TIMEOUT:
                     # The deadline, not a stall, ended the wait: leave the
@@ -125,14 +188,16 @@ def ensure_server(prof, deadline=None):
                     raise
                 status("server is not answering; restarting it")
                 signal_and_wait(pid, 9)
+        check_vram(prof)
         sleep_idle = int(env_number("ZLR_SLEEP_IDLE", 1800, int))
+        log = rd / "server.log"
+        offset = server.log_size(log)
         t0 = time.monotonic()
-        proc = server.start(prof, sock, rd / "server.log", detach=True,
-                            sleep_idle=sleep_idle)
+        proc = server.start(prof, sock, log, detach=True, sleep_idle=sleep_idle)
         pidfile.write_text(f"{proc.pid} {prof['name']}\n")
-        server.wait_ready(sock, proc, timeout=left())
+        server.wait_ready(sock, proc, timeout=left(), log_path=log, log_offset=offset)
         status(f"started {prof['name']} in {time.monotonic() - t0:.1f}s")
-        return sock
+        return sock, proc.pid
 
 
 def main():
@@ -164,32 +229,59 @@ def main():
         status(f"profile {name!r} unusable ({e}); run setup.sh, skipping")
         return 0
 
+    pid, log, log_offset = None, None, 0
     try:
-        sock = ensure_server(prof, deadline)
+        sock, pid = ensure_server(prof, deadline)
+        log = sock.with_name("server.log")
+        log_offset = server.log_size(log)
         # zat.env runs the reviewer from the repo under review, so the
         # working tree holds the diff's new side; context.add checks that
         # before using it (an `external` range may not match).
         result = reviewer.review(str(sock), prof, system_prompt, user_input,
                                  deadline=deadline,
                                  read_file=context.working_tree_reader(os.getcwd()))
+    except GpuBusy as e:
+        status(str(e))
+        return 0
     except Exception as e:  # fail-open: any failure costs only local findings
-        status(f"review failed: {type(e).__name__}: {str(e)[:300]}")
+        # A sleeping server reloads the model on the first request, so it
+        # can die of a failed load here too.
+        died = f" ({server_exit(log, log_offset)})" if log and not pid_alive(pid) else ""
+        status(f"review failed: {type(e).__name__}: {str(e)[:300]}{died}")
         return 0
 
     for note in result["notes"]:
         status(note)
+    why = ""
+    if result["failed"]:
+        why = f"{result['failed']} of {len(result['chunks'])} chunks failed"
+        if not pid_alive(pid):
+            why += f" ({server_exit(log, log_offset)})"
     if all(c["finish"] == "not-run" for c in result["chunks"]):
         # Nothing was reviewed (no chunk fit, every chunk failed, or the
         # deadline came first): a clean verdict here would be false.
-        status(f"{prof['name']} -- no chunk was reviewed, skipping")
+        status(f"{prof['name']} -- no chunk was reviewed"
+               f"{': ' + why + ';' if why else ','} skipping")
         return finish(result["complete"])
     found = result["findings"]
     print(findings.render(found), flush=True)
     gen = sum(c["completion_tokens"] or 0 for c in result["chunks"])
+    # A failed chunk was not reviewed, so the verdict covers part of the diff.
+    partial = ""
+    if why:
+        partial = f", PARTIAL: {why}"
+    elif not result["complete"]:
+        partial = ", PARTIAL"
     status(f"{prof['name']} ({prof['mode']}) -- {len(result['chunks'])} chunks, "
-           f"{gen} tokens out, {time.monotonic() - t_start:.1f}s"
-           f"{'' if result['complete'] else ', PARTIAL'} -- local inference -- $0.00")
+           f"{gen} tokens out, {time.monotonic() - t_start:.1f}s{partial}"
+           f" -- local inference -- $0.00")
     return finish(result["complete"])
+
+
+def server_exit(log, offset):
+    """'server exited: <its last error>', from what it logged after offset."""
+    err = server.last_error(log, offset)
+    return f"server exited{': ' + err if err else ''}"
 
 
 def finish(complete):

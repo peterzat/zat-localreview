@@ -18,6 +18,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 FAKE = REPO / "tests" / "fake-llama-server" / "llama-server"
+FAKE_SMI_DIR = REPO / "tests" / "fake-nvidia-smi"
 CONSUMER = re.compile(r"^\[(BLOCK|WARN|NOTE)\] ")
 
 DIFF = """=== COMMITS ===
@@ -50,9 +51,15 @@ def env(tmp_path, monkeypatch):
     (snap / "m.gguf").write_text("x")
     (hub / "models--fake--repo" / "refs").mkdir()
     (hub / "models--fake--repo" / "refs" / "main").write_text("rev")
+    # The fake nvidia-smi reports an idle card unless a test says otherwise,
+    # so these tests never depend on the real GPU's state.
     e = dict(os.environ, XDG_RUNTIME_DIR=str(run), HF_HUB_CACHE=str(hub),
              ZLR_LLAMA_SERVER=str(FAKE), ZLR_PROFILE="test-fake",
-             PYTHONPATH=str(REPO))
+             PYTHONPATH=str(REPO), FAKE_SMI_LOG=str(tmp_path / "smi.log"),
+             PATH=f"{FAKE_SMI_DIR}:{os.environ.get('PATH', '')}")
+    for k in ("ZLR_MIN_FREE_MIB", "ZLR_DEADLINE", "ZLR_MODE", "FAKE_MODE",
+              "FAKE_SLEEPING", "FAKE_SMI_FREE", "FAKE_SMI_APPS", "FAKE_SMI_FAIL"):
+        e.pop(k, None)
     (tmp_path / "system.txt").write_text("You are a reviewer.\n")
     (tmp_path / "input.txt").write_text(DIFF)
     yield e, tmp_path
@@ -212,3 +219,164 @@ def test_samples_merged_by_vote(env):
     lines = p.stdout.strip().splitlines()
     assert lines == ["[WARN] src/a.py:1 -- fake finding",
                      "[WARN] src/b.py:1 -- fake finding"], p.stdout + p.stderr
+
+
+def server_pid(e):
+    pidfile = Path(e["XDG_RUNTIME_DIR"]) / "zat-localreview" / "server.pid"
+    return int(pidfile.read_text().split()[0]) if pidfile.exists() else None
+
+
+def smi_calls(tmp):
+    log = tmp / "smi.log"
+    return log.read_text().splitlines() if log.exists() else []
+
+
+BUSY = dict(FAKE_SMI_FREE="5000",
+            FAKE_SMI_APPS="4242,/home/u/private-proj/.venv/bin/python,8192;"
+                          "77,llama-server,198")
+
+
+def test_busy_gpu_skips_without_loading(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, **BUSY)
+    assert p.returncode == 0, p.stderr
+    assert p.stdout == ""
+    assert ("[local] GPU busy: 5000 MiB free, test-fake needs 19800 MiB; skipping. "
+            "On the card: 4242 python 8192 MiB, 77 llama-server 198 MiB") in p.stderr
+    assert "private-proj" not in p.stderr  # names only, no paths
+    assert server_pid(e) is None and "started" not in p.stderr
+
+
+def test_min_free_is_configurable(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, ZLR_MIN_FREE_MIB="6000", **BUSY)
+    assert "test-fake needs 6000 MiB; skipping" in p.stderr
+    p, _ = run_review(e, tmp, ZLR_MIN_FREE_MIB="4000", **BUSY)
+    assert p.returncode == 0 and p.stdout.startswith("[WARN] "), p.stderr
+
+
+def test_min_free_zero_turns_the_check_off(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, ZLR_MIN_FREE_MIB="0", **BUSY)
+    assert p.returncode == 0 and p.stdout.startswith("[WARN] "), p.stderr
+    assert smi_calls(tmp) == []
+
+
+def test_without_nvidia_smi_loads_anyway(env):
+    e, tmp = env
+    empty = tmp / "emptybin"
+    empty.mkdir()
+    p, _ = run_review(e, tmp, PATH=str(empty))
+    assert p.returncode == 0, p.stderr
+    assert "[local] cannot read free VRAM (nvidia-smi not found); loading without the check" in p.stderr
+    assert p.stdout.startswith("[WARN] ")
+
+
+def test_nvidia_smi_failure_loads_anyway(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, FAKE_SMI_FAIL="9")
+    assert p.returncode == 0, p.stderr
+    assert ("[local] cannot read free VRAM (nvidia-smi exited with status 9: "
+            "Failed to initialize NVML") in p.stderr
+    assert p.stdout.startswith("[WARN] ")
+
+
+def test_awake_server_needs_no_check(env):
+    e, tmp = env
+    run_review(e, tmp)
+    (tmp / "smi.log").unlink()
+    p, _ = run_review(e, tmp, **BUSY)
+    assert p.stdout.startswith("[WARN] "), p.stderr
+    assert "GPU busy" not in p.stderr
+    assert smi_calls(tmp) == []
+
+
+def test_sleeping_server_checked_before_it_wakes(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, FAKE_SLEEPING="1")
+    assert p.stdout.startswith("[WARN] "), p.stderr
+    pid = server_pid(e)
+    p, _ = run_review(e, tmp, FAKE_SLEEPING="1", FAKE_SMI_FREE="5000",
+                      FAKE_SMI_APPS=f"4242,python,14000;{pid},llama-server,188")
+    assert p.returncode == 0 and p.stdout == ""
+    assert ("[local] GPU busy: 5188 MiB free with the sleeping server's 188, "
+            "test-fake needs 19800 MiB; skipping. On the card: 4242 python 14000 MiB, "
+            f"{pid} llama-server 188 MiB") in p.stderr
+    # Skipping leaves the sleeping server for the next review.
+    assert server_pid(e) == pid
+    assert Path(f"/proc/{pid}/comm").read_text().strip() == "llama-server"
+
+
+def test_sleeping_server_counts_its_own_memory_as_free(env):
+    e, tmp = env
+    run_review(e, tmp, FAKE_SLEEPING="1")
+    pid = server_pid(e)
+    # 19,700 free plus the sleeping server's 188 clears 19,800; another
+    # process's 188 would not.
+    p, _ = run_review(e, tmp, FAKE_SLEEPING="1", FAKE_SMI_FREE="19700",
+                      FAKE_SMI_APPS=f"{pid},llama-server,188")
+    assert p.stdout.startswith("[WARN] "), p.stderr
+    p, _ = run_review(e, tmp, FAKE_SLEEPING="1", FAKE_SMI_FREE="19700",
+                      FAKE_SMI_APPS="4242,python,188")
+    assert "GPU busy: 19700 MiB free, test-fake needs 19800 MiB" in p.stderr
+
+
+def test_load_failure_quotes_the_server_log(env):
+    e, tmp = env
+    log = Path(e["XDG_RUNTIME_DIR"]) / "zat-localreview" / "server.log"
+    log.parent.mkdir(mode=0o700)
+    # An earlier server's error must not be blamed for this load.
+    log.write_text("1.00.000.000 E CUDA error: out of memory (an older run)\n")
+    p, _ = run_review(e, tmp, FAKE_MODE="loadoom")
+    assert p.returncode == 0 and p.stdout == ""
+    assert ("[local] review failed: RuntimeError: llama-server exited with status 1: "
+            "ggml_backend_cuda_buffer_type_alloc_buffer: allocating 132.17 MiB on device 0: "
+            "cudaMalloc failed: out of memory\n") in p.stderr
+
+
+def test_server_death_mid_review_is_partial(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, FAKE_MODE="die")
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.strip() == "[WARN] src/a.py:1 -- fake finding"
+    status = [l for l in p.stderr.splitlines() if "local inference" in l]
+    assert len(status) == 1, p.stderr
+    assert ", PARTIAL: 1 of 2 chunks failed (server exited: CUDA error: out of memory)" in status[0]
+
+
+def test_server_death_before_any_chunk_says_why(env):
+    e, tmp = env
+    # One file only: its chunk is the one that kills the server.
+    (tmp / "input.txt").write_text(DIFF[DIFF.index("diff --git a/src/b.py"):])
+    p, _ = run_review(e, tmp, FAKE_MODE="die", FAKE_SLEEP="0")
+    assert p.returncode == 0 and p.stdout == ""
+    assert ("no chunk was reviewed: 1 of 1 chunks failed (server exited: "
+            "CUDA error: out of memory); skipping") in p.stderr
+
+
+def test_server_death_on_wake_says_why(env):
+    e, tmp = env
+    p, _ = run_review(e, tmp, FAKE_MODE="wakeoom")
+    assert p.returncode == 0 and p.stdout == ""
+    assert "[local] review failed: RemoteDisconnected" in p.stderr
+    assert p.stderr.rstrip().endswith(
+        "(server exited: ggml_backend_cuda_buffer_type_alloc_buffer: allocating 9000.00 MiB "
+        "on device 0: cudaMalloc failed: out of memory)"), p.stderr
+
+
+def test_dead_child_server_is_not_alive():
+    import review
+    p = subprocess.Popen([str(FAKE), "--host", "/nonexistent/sock"],
+                         env=dict(os.environ, FAKE_MODE="hang", FAKE_SLEEP="30"))
+    try:
+        assert review.pid_alive(p.pid)
+        os.kill(p.pid, signal.SIGKILL)
+        # Not reaped yet: a zombie that still carries the name llama-server.
+        for _ in range(50):
+            if " Z " in Path(f"/proc/{p.pid}/stat").read_text():
+                break
+            time.sleep(0.1)
+        assert not review.pid_alive(p.pid)
+    finally:
+        p.kill()
+        p.wait()

@@ -1,0 +1,29 @@
+#!/usr/bin/python3
+"""Stand-in for nvidia-smi, for review.py's free-VRAM check. Answers the two
+queries review.py makes, in --format=csv,noheader,nounits form:
+  --query-gpu=memory.free                      FAKE_SMI_FREE (MiB, default 20000)
+  --query-compute-apps=pid,process_name,used_memory
+                                               FAKE_SMI_APPS, "pid,name,MiB;..."
+FAKE_SMI_FAIL=N exits N with an error instead. Each call appends its
+arguments to FAKE_SMI_LOG when that is set.
+"""
+
+import os
+import sys
+
+log = os.environ.get("FAKE_SMI_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(" ".join(sys.argv[1:]) + "\n")
+fail = int(os.environ.get("FAKE_SMI_FAIL", "0"))
+if fail:
+    print("Failed to initialize NVML: Driver/library version mismatch")
+    sys.exit(fail)
+query = next((a for a in sys.argv[1:] if a.startswith("--query-")), "")
+if query.startswith("--query-gpu="):
+    print(os.environ.get("FAKE_SMI_FREE", "20000"))
+elif query.startswith("--query-compute-apps="):
+    for app in filter(None, os.environ.get("FAKE_SMI_APPS", "").split(";")):
+        print(", ".join(app.split(",")))
+else:
+    sys.exit(2)

@@ -13,8 +13,12 @@ Local adversarial code reviewer for zat.env's `/codereview` Step 5.5, run by
   `review-external.sh` kills the provider at 300 s and discards its stdout,
   so review.py returns partial findings at `ZLR_DEADLINE` (270 s) instead.
 - **This machine.** RTX 4000 SFF Ada (20 GB, 280 GB/s, 70 W cap, sm_89, no
-  display), i5-13500, 62 GB RAM, CUDA 13.x, Python 3.10, Ubuntu 22.04. The GPU
-  is dedicated to this reviewer.
+  display), i5-13500, 62 GB RAM, CUDA 13.x, Python 3.10, Ubuntu 22.04. Other
+  jobs sometimes hold VRAM: review.py checks free VRAM before the model
+  loads and skips when the card is busy (README, "Sharing the GPU").
+  `DEFAULT_MIN_FREE_MIB` in review.py was measured for the default profile
+  on this card; re-measure it when the profile, its model files or
+  llama.cpp change.
 
 ## Boundary with zat.env
 
@@ -48,7 +52,8 @@ work happens in a zat.env session.
 ## Testing
 
 - `.venv/bin/pytest -q`: fast, no GPU. Covers output normalization, chunking,
-  and review.py's contract against `tests/fake-llama-server/`.
+  and review.py's contract against `tests/fake-llama-server/` and
+  `tests/fake-nvidia-smi/`.
 - `bench/bakeoff.py`: GPU, minutes to hours. Needs an idle card (run
   `./gpu-release` first). Results go to `bench/results/<label>.json`
   (gitignored: they quote private code); compare with `bench/compare.py`.

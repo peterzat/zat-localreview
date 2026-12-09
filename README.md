@@ -2,9 +2,10 @@
 
 Local code reviewer for [zat.env](https://github.com/peterzat/zat.env)'s
 `/codereview` (Step 5.5), run by `review-external.sh` as its local provider
-next to the cloud reviewers. It serves one model with llama.cpp on a
-dedicated GPU and reviews a diff one file per request, fanned out across
-server slots.
+next to the cloud reviewers. It serves one model with llama.cpp on one
+GPU and reviews a diff one file per request, fanned out across server
+slots. When another process holds enough VRAM to make loading the model
+unreliable, it skips the review and says why (see "Sharing the GPU").
 
 It is tuned for one machine: an RTX 4000 SFF Ada (20 GB, 280 GB/s, 70 W
 cap), an i5-13500 with 62 GB of RAM, Ubuntu 22.04 and CUDA 13. The model
@@ -55,7 +56,9 @@ Then configure zat.env per `integration/integration-guide.md`.
 1. zat.env runs `review.py --system FILE --input FILE`.
 2. `review.py` starts (or reuses) one `llama-server` per user on a Unix
    socket in `$XDG_RUNTIME_DIR/zat-localreview/`. An idle server unloads the
-   model after 30 minutes and reloads it on the next request.
+   model after 30 minutes and reloads it on the next request. Before the
+   model loads, `review.py` checks free VRAM and skips the review when the
+   card is busy.
 3. Each diff line is prefixed with its line number in the new file
    (`zlr/annotate.py`), so the model copies line numbers instead of
    counting them from hunk headers.
@@ -114,6 +117,73 @@ merge.
 Limitation: merging is by location. If two answers raise different
 problems within 2 lines of each other, the union keeps only the first
 wording, and the second is lost.
+
+## Sharing the GPU
+
+Other jobs on this machine sometimes hold VRAM. Before the model loads,
+`review.py` reads free memory with `nvidia-smi`. Below `ZLR_MIN_FREE_MIB`
+(19,800 MiB by default) it does not load the model, prints a status line
+like this one, and exits 0 with no findings:
+
+```
+[local] GPU busy: 11659 MiB free, gemma4-union3 needs 19800 MiB; skipping. On the card: 762486 python 8352 MiB
+```
+
+- The check runs before a new server starts, and before the first request
+  to a server that has unloaded its model to sleep. A sleeping server
+  holds about 190 MiB of its own, which counts as free. An awake server
+  already holds its memory and is not checked.
+- If `nvidia-smi` is missing or fails, a status line says so and the model
+  loads without the check. `ZLR_MIN_FREE_MIB=0` turns the check off.
+- Processes on the card are listed by pid, executable name (no path) and
+  memory.
+
+The default admits an idle card (20,019 MiB free) and another process's
+bare CUDA context, and little more, because loading beside anything
+larger is unreliable. Measured December 2026 on a 7-file diff (zat.env
+`4415f5c~3..4415f5c`) with the check off, after `./gpu-release`, while a
+torch tensor in another process held memory:
+
+| Free MiB | Outcome |
+|---|---|
+| 20,019 (idle) | normal, 21 to 23 s |
+| 19,851 (bare torch context) | normal, 20 to 24 s, 3 runs |
+| 19,799 | normal, 23 s |
+| 19,747, 19,727, 19,697 | load failed: `cudaMalloc failed: out of memory` |
+| 19,645, 19,595, 19,543 | normal, 22 to 25 s |
+| 19,491 | load aborted: `CUDA error: out of memory` |
+| 19,389, 19,339, 19,235 | normal, 24 to 26 s |
+| 19,083 | load aborted: `CUDA error: out of memory` |
+| 18,827 (1 GiB held) | load failed: `cudaMalloc failed: out of memory` |
+| 11,659 (8 GiB held) | loaded, then aborted mid-review; 4 of 7 chunks failed |
+| 5,515 (14 GiB held) | load failed: `cudaMalloc failed: out of memory` |
+
+Earlier runs (December 8) with 4 GiB and 11 GiB held finished in 39 s
+and 87 s. The cause is `--fit`: it sizes the model without the MTP draft
+(`server.log`: "failed to measure the memory of the extra model, fitting
+without it") and fills the card to its 512 MiB target. Whether the draft's
+context and compute buffers then fit depends on where fit's split between
+GPU and host RAM lands, so success and failure alternate as free memory
+falls, and no threshold below an idle card picks out only the good bands.
+Fitting with room for the draft (a larger `--fit-target`) might make
+partial fits reliable; that changes the served configuration and has not
+been measured.
+
+When the server fails anyway, the status line says why:
+
+- A server that exits while loading: `review failed: RuntimeError:
+  llama-server exited with status 1: ggml_backend_cuda_buffer_type_alloc_buffer:
+  allocating 132.17 MiB on device 0: cudaMalloc failed: out of memory`.
+  The quoted line is the last out-of-memory error the server logged during
+  this load or review, or else its last error.
+- Chunks that fail mark the review PARTIAL, and if the server died, its
+  error is named: `gemma4-union3 (off) -- 7 chunks, 411 tokens out, 35.6s,
+  PARTIAL: 4 of 7 chunks failed (server exited: CUDA error: out of memory)
+  -- local inference -- $0.00`.
+
+zat.env's `/codereview` Output Summary quotes any local status line that
+says skipped, failed, timed out or partial, so these are the lines the
+user sees.
 
 ## Scope: a reviewer, not a coding model
 

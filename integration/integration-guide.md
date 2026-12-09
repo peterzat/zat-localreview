@@ -23,6 +23,7 @@ LOCAL_MODEL="Gemma 4 26B-A4B (3-sample union)"
 | `ZLR_MODE` | profile's first mode | reasoning mode (`off`, `low`, ...) |
 | `ZLR_DEADLINE` | 270 | seconds before `review.py` returns partial findings |
 | `ZLR_SLEEP_IDLE` | 1800 | idle seconds before the server unloads the model |
+| `ZLR_MIN_FREE_MIB` | 19800 | free VRAM (MiB) needed before the model loads; below it the review is skipped; 0 turns the check off |
 
 `LOCAL_REVIEW_VENV` must contain `bin/python3`; `./setup.sh` creates it.
 
@@ -44,54 +45,28 @@ discards its stdout, so a killed review loses every finding. `review.py`
 returns what it has at `ZLR_DEADLINE` (270 s) instead. If `REVIEW_TIMEOUT`
 changes, set `ZLR_DEADLINE` to at least 20 s less.
 
-## 3. Recommended zat.env changes (for a zat.env session)
+## 3. zat.env changes (done)
 
-1. **Install template.** `zat.env-install.sh` writes a commented `Local
-   (qwen)` block pointing at `~/src/qwen-2.5-localreview` and
-   `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ`. Point it at this repo and the
-   chosen model. zat.env's README (the external-reviewers paragraph, and the
-   Windows "not applicable" list) also describes the old Qwen reviewer.
-2. **Provider name.** `call_local` tags findings `(qwen)`, prints status as
-   `[qwen]`, and defaults `LOCAL_MODEL` to Qwen2.5-Coder. The reviewer is no
-   longer necessarily a Qwen model. Suggest `(local)` and `[local]`.
-   `review.py` already prefixes its status lines `[local]`; until the rename,
-   `call_local` also prints its own `[qwen] <LOCAL_MODEL> -- local inference`
-   line, because it looks for `[qwen]` in the script's stderr (seen in this
-   repo's first review, December 2026). `tests/test-review-external.sh`
-   asserts the `(qwen)` tag in its demux tests.
-3. **Secret-skip rule.** `/codereview` Step 5.5 skips every external reviewer
-   when the diff contains a secret, because the cloud providers would receive
-   it. The local reviewer sends nothing off the machine, so it is safe to
-   *run* before the secret check (item 4). Its *findings* are not: a finding
-   can quote the secret, and findings are written to `CODEREVIEW.md`, which
-   is committed and pushed. So keep the rule's outcome for the local
-   reviewer too: when the secret check fires, discard its output. That needs
-   a way to run `review-external.sh` with only the local provider (an option
-   or an environment variable), and Step 5.5 wording for a provider whose
-   output is dropped. Local logs: `llama-server` here logs to `server.log`
-   in its 0700 runtime directory (`$XDG_RUNTIME_DIR/zat-localreview/`, a
-   tmpfs; without a login session `~/.cache/zat-localreview-run/
-   zat-localreview/`, which persists) and does not log prompt text at the
-   default verbosity.
+zat.env made the changes this section used to recommend, pushed
+2026-12-08:
 
-4. **Start the local reviewer at Step 2.** Measured over 143 `/codereview`
-   runs in `~/src` (December 2026): Step 5.5 starts a median 17.6 minutes
-   into a review (p10 3.1, p90 29.8), and the built-in `/code-review high`
-   has usually finished 10 minutes before then, so nothing overlaps Step
-   5.5 and the local reviewer's whole run adds to the review. External
-   review waits until Step 5.5 only because the secret-skip rule must see
-   Steps 4 and 5 first, and that rule exists because cloud providers would
-   receive the diff. The local reviewer sends nothing off the machine.
-   Launching it in the background at the end of Step 2, alongside
-   `/security`, and collecting it at Step 5.5 would hide its run in most
-   reviews. This needs `review-external.sh` (or the skill) to run the local
-   provider on its own, a longer timeout for it than the 300 s cloud
-   timeout, and the Step 5.5 wording to cover a provider that is already
-   running. This repo's first review (December 2026) fits the pattern:
-   Step 5.5 started 17 minutes in, after `/security`, and the local
-   reviewer then ran alone for 3 min 16 s on a 63-file diff. Claude Code
-   moved that Step 5.5 command to the background after 180 s; the review
-   handled it, but the skill could launch it in the background explicitly.
+- `zat.env-install.sh`'s commented local block points at this repo and
+  Gemma 4, not `~/src/qwen-2.5-localreview`.
+- `call_local` tags findings `(local)` and prints status as `[local]`.
+- `review-external.sh --providers` runs a subset of providers.
+  `/codereview` starts the local reviewer in the background after Step 3
+  with `--providers local` and collects it at Step 5.5, so its run overlaps
+  the rest of the review.
+- When the secret check fires, the local reviewer's output, findings and
+  status alike, is deleted unread (`[local] Discarded (secret in diff).`):
+  a finding can quote the secret, and `CODEREVIEW.md` is committed.
+- A configured local reviewer that cannot run says why
+  (`[local] Cannot run: ...`), and the Output Summary quotes any local
+  status line that says it was skipped, could not run, timed out, failed,
+  or returned partial results.
+
+The local provider still runs under the shared `REVIEW_TIMEOUT` (300 s),
+so section 2 still applies.
 
 ## 4. Operating notes
 
@@ -100,6 +75,17 @@ changes, set `ZLR_DEADLINE` to at least 20 s less.
   idle unload pays the model load (see README for the measured time); later
   reviews reuse the loaded model.
 - `./gpu-release` stops the server and frees the card.
-- The GPU is assumed to be dedicated to this reviewer. Another CUDA process
-  holding VRAM can make the model load with layers on the CPU, which is slower
-  and may miss the deadline.
+- Other jobs may hold VRAM. Before the model loads (a new server, or a
+  sleeping one about to wake), `review.py` checks free VRAM and, below
+  `ZLR_MIN_FREE_MIB`, skips with a status line naming the processes on the
+  card:
+  `[local] GPU busy: 11659 MiB free, gemma4-union3 needs 19800 MiB; skipping. On the card: 762486 python 8352 MiB`.
+  Without `nvidia-smi` it loads as before and says so. README, "Sharing the
+  GPU", has the measurements behind the default: a load beside more than
+  another process's bare CUDA context sometimes fails or crashes
+  mid-review.
+- If the server dies mid-review anyway, the final status line marks the
+  review PARTIAL, counts the failed chunks and quotes the server's error,
+  for example `PARTIAL: 4 of 7 chunks failed (server exited: CUDA error:
+  out of memory)`. A server that exits while loading has its logged error
+  quoted in the `review failed` line.
